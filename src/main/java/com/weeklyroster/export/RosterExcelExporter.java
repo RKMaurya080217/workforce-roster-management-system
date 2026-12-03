@@ -237,7 +237,7 @@ public class RosterExcelExporter {
             String offText = String.join("\n", m.get("OFF"));
             String leaveText = String.join("\n", m.get("LEAVE"));
 
-            int maxStaffCount = Math.max(1, Math.max(m.get("MORNING").size(), Math.max(m.get("GENERAL").size(), Math.max(m.get("EVENING").size(), Math.max(m.get("OFF").size(), m.get("LEAVE").size())))));
+            int maxStaffCount = Math.max(1, Math.max(m.get("MORNING").size(), Math.max(m.get("GENERAL").size(), Math.max(m.get("EVENING").size(), Math.max(m.get("NIGHT").size(), Math.max(m.get("OFF").size(), m.get("LEAVE").size()))))));
             int rowHeight = Math.max(28, maxStaffCount * 18 + 10);
             int dataStyle = (rowIdx % 2 == 0) ? 4 : 3;
 

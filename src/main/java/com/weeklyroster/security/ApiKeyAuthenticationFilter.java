@@ -49,6 +49,11 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (!apiKeyService.isExternalApiEnabled()) {
+            sendForbiddenResponse(request, response, "EXTERNAL_API_DISABLED", "External integration API is currently disabled.");
+            return;
+        }
+
         String apiKey = extractApiKey(request);
 
         if (apiKey != null && !apiKey.isBlank()) {
@@ -99,15 +104,43 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            return authHeader.substring(7).trim();
-        }
-
-        String queryKey = request.getParameter("apiKey");
-        if (queryKey != null && !queryKey.isBlank()) {
-            return queryKey.trim();
+            String candidate = authHeader.substring(7).trim();
+            if (!looksLikeJwt(candidate)) {
+                return candidate;
+            }
         }
 
         return null;
+    }
+
+    private boolean looksLikeJwt(String token) {
+        if (token == null || token.isBlank() || token.startsWith("wrms_")) {
+            return false;
+        }
+        int dots = 0;
+        for (int i = 0; i < token.length(); i++) {
+            if (token.charAt(i) == '.') dots++;
+        }
+        return dots == 2;
+    }
+
+    private void sendForbiddenResponse(HttpServletRequest request, HttpServletResponse response, String code, String message) throws IOException {
+        response.setStatus(HttpStatus.FORBIDDEN.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+
+        String requestId = (String) request.getAttribute(CorrelationIdFilter.ATTRIBUTE_REQUEST_ID);
+        if (requestId == null) requestId = request.getHeader(CorrelationIdFilter.HEADER_REQUEST_ID);
+        if (requestId == null) requestId = "n/a";
+
+        ExternalApiResponse<Void> errorResponse = ExternalApiResponse.error(
+                code,
+                message,
+                "Access denied for " + request.getRequestURI(),
+                requestId
+        );
+
+        response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
+        response.getWriter().flush();
     }
 
     private Set<String> parseScopes(String scopesString) {

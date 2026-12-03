@@ -25,43 +25,46 @@ public class SseEmitterService {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("Username is required for SSE subscription");
         }
-
-        CopyOnWriteArrayList<SseEmitter> list = userEmitters.computeIfAbsent(username, k -> new CopyOnWriteArrayList<>());
-        // Gracefully evict oldest emitter if limit is exceeded (e.g. repeated page refreshes / orphaned tabs)
-        while (list.size() >= MAX_EMITTERS_PER_USER) {
-            SseEmitter oldest = list.remove(0);
-            try {
-                oldest.complete();
-            } catch (Exception ignored) {}
-        }
+        String normalizedUser = username.trim().toLowerCase();
 
         SseEmitter emitter = new SseEmitter(DEFAULT_TIMEOUT);
-        list.add(emitter);
+        userEmitters.compute(normalizedUser, (k, existingList) -> {
+            CopyOnWriteArrayList<SseEmitter> list = (existingList != null) ? existingList : new CopyOnWriteArrayList<>();
+            while (list.size() >= MAX_EMITTERS_PER_USER) {
+                SseEmitter oldest = list.remove(0);
+                try {
+                    oldest.complete();
+                } catch (Exception ignored) {}
+            }
+            list.add(emitter);
+            return list;
+        });
 
-        emitter.onCompletion(() -> removeEmitter(username, emitter));
-        emitter.onTimeout(() -> removeEmitter(username, emitter));
-        emitter.onError((ex) -> removeEmitter(username, emitter));
+        emitter.onCompletion(() -> removeEmitter(normalizedUser, emitter));
+        emitter.onTimeout(() -> removeEmitter(normalizedUser, emitter));
+        emitter.onError((ex) -> removeEmitter(normalizedUser, emitter));
 
         try {
             emitter.send(SseEmitter.event()
                     .name("INIT")
                     .data(Map.of(
                             "status", "CONNECTED",
-                            "user", username,
+                            "user", username.trim(),
                             "timestamp", LocalDateTime.now().toString(),
                             "message", "Real-time notification stream established"
                     )));
         } catch (Exception e) {
-            log.warn("Failed to send initial SSE payload to {}: {}", username, e.getMessage());
-            removeEmitter(username, emitter);
+            log.warn("Failed to send initial SSE payload to {}: {}", normalizedUser, e.getMessage());
+            removeEmitter(normalizedUser, emitter);
         }
 
         return emitter;
     }
 
     public void sendToUser(String username, String eventName, Object data) {
-        if (username == null) return;
-        CopyOnWriteArrayList<SseEmitter> emitters = userEmitters.get(username);
+        if (username == null || username.isBlank()) return;
+        String normalizedUser = username.trim().toLowerCase();
+        CopyOnWriteArrayList<SseEmitter> emitters = userEmitters.get(normalizedUser);
         if (emitters == null || emitters.isEmpty()) {
             return;
         }
@@ -72,7 +75,7 @@ public class SseEmitterService {
                         .name(eventName != null ? eventName : "NOTIFICATION_RECEIVED")
                         .data(data));
             } catch (Exception e) {
-                removeEmitter(username, emitter);
+                removeEmitter(normalizedUser, emitter);
             }
         }
     }
@@ -120,13 +123,12 @@ public class SseEmitterService {
     }
 
     private void removeEmitter(String username, SseEmitter emitter) {
-        CopyOnWriteArrayList<SseEmitter> list = userEmitters.get(username);
-        if (list != null) {
+        if (username == null || emitter == null) return;
+        String normalizedUser = username.trim().toLowerCase();
+        userEmitters.computeIfPresent(normalizedUser, (k, list) -> {
             list.remove(emitter);
-            if (list.isEmpty()) {
-                userEmitters.remove(username);
-            }
-        }
+            return list.isEmpty() ? null : list;
+        });
     }
 
     public int getActiveConnectionCount() {

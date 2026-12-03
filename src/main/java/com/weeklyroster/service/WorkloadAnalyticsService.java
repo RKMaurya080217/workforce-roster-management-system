@@ -1,19 +1,30 @@
 package com.weeklyroster.service;
 
-import com.weeklyroster.dto.response.EmployeeWorkloadMetric;
-import com.weeklyroster.dto.response.WorkloadReportResponse;
-import com.weeklyroster.entity.*;
-import com.weeklyroster.exception.ResourceNotFoundException;
-import com.weeklyroster.repository.EmployeeRepository;
-import com.weeklyroster.repository.RosterAssignmentRepository;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.weeklyroster.dto.response.EmployeeWorkloadMetric;
+import com.weeklyroster.dto.response.WorkloadReportResponse;
+import com.weeklyroster.entity.Employee;
+import com.weeklyroster.entity.Holiday;
+import com.weeklyroster.entity.RosterAssignment;
+import com.weeklyroster.entity.ShiftType;
+import com.weeklyroster.exception.ResourceNotFoundException;
+import com.weeklyroster.repository.EmployeeRepository;
+import com.weeklyroster.repository.HolidayRepository;
+import com.weeklyroster.repository.RosterAssignmentRepository;
 
 @Service
 @Transactional(readOnly = true)
@@ -21,11 +32,20 @@ public class WorkloadAnalyticsService {
 
     private final RosterAssignmentRepository assignmentRepository;
     private final EmployeeRepository employeeRepository;
+    private final HolidayRepository holidayRepository;
 
     public WorkloadAnalyticsService(RosterAssignmentRepository assignmentRepository,
                                   EmployeeRepository employeeRepository) {
+        this(assignmentRepository, employeeRepository, null);
+    }
+
+    @Autowired
+    public WorkloadAnalyticsService(RosterAssignmentRepository assignmentRepository,
+                                  EmployeeRepository employeeRepository,
+                                  @Autowired(required = false) HolidayRepository holidayRepository) {
         this.assignmentRepository = assignmentRepository;
         this.employeeRepository = employeeRepository;
+        this.holidayRepository = holidayRepository;
     }
 
     public WorkloadReportResponse calculateWorkload(LocalDate startDate, LocalDate endDate, Long employeeIdFilter) {
@@ -48,6 +68,11 @@ public class WorkloadAnalyticsService {
         List<RosterAssignment> assignments = assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(startDate, endDate);
         Map<Long, List<RosterAssignment>> byEmp = assignments.stream()
                 .collect(Collectors.groupingBy(a -> a.getEmployee().getId()));
+        Set<LocalDate> holidayDates = (holidayRepository != null)
+                ? holidayRepository.findByHolidayDateBetweenAndActiveTrue(startDate, endDate).stream()
+                        .map(Holiday::getHolidayDate)
+                        .collect(Collectors.toSet())
+                : Collections.emptySet();
 
         List<EmployeeWorkloadMetric> metrics = new ArrayList<>();
         double totalScoreSum = 0;
@@ -76,17 +101,21 @@ public class WorkloadAnalyticsService {
             ShiftType prevShift = null;
 
             for (RosterAssignment a : empAssignments) {
-                if (a.isWeeklyOff() || a.isOnLeave()) {
+                ShiftType st = a.getShift() != null ? a.getShift().getShiftType() : ShiftType.OFF;
+                if (a.isWeeklyOff() || a.isOnLeave() || st == ShiftType.OFF) {
                     offDays++;
                     currentConsecutiveWork = 0;
                     currentConsecutiveNight = 0;
                     prevShift = null;
-                } else if (a.getShift() != null) {
+                } else {
                     workingDays++;
                     currentConsecutiveWork++;
                     maxConsecutiveWork = Math.max(maxConsecutiveWork, currentConsecutiveWork);
 
-                    ShiftType st = a.getShift().getShiftType();
+                    if (holidayDates.contains(a.getRosterDate())) {
+                        holidayDuties++;
+                    }
+
                     switch (st) {
                         case MORNING -> morning++;
                         case GENERAL -> general++;
@@ -96,6 +125,7 @@ public class WorkloadAnalyticsService {
                             currentConsecutiveNight++;
                             maxConsecutiveNight = Math.max(maxConsecutiveNight, currentConsecutiveNight);
                         }
+                        case OFF -> {}
                     }
 
                     if (st != ShiftType.NIGHT) {

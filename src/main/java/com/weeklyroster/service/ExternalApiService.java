@@ -33,20 +33,24 @@ public class ExternalApiService {
     }
 
     public ExternalRosterCycleResponse getCurrentRosterCycle() {
-        RosterCycle cycle = cycleRepository.findTopByOrderByStartDateDesc()
+        RosterCycle cycle = cycleRepository.findTopByStatusInOrderByStartDateDesc(
+                        List.of(RosterStatus.PUBLISHED, RosterStatus.LOCKED))
+                .or(() -> cycleRepository.findTopByOrderByStartDateDesc())
                 .orElseThrow(() -> new ResourceNotFoundException("No published roster cycle found"));
         return mapToExternalRosterCycleResponse(cycle);
     }
 
     public ExternalRosterCycleResponse getRosterCycleByStartDate(LocalDate startDate) {
         RosterCycle cycle = cycleRepository.findByStartDate(startDate)
-                .orElseThrow(() -> new ResourceNotFoundException("Roster cycle not found for start date: " + startDate));
+                .filter(c -> c.getStatus() == RosterStatus.PUBLISHED || c.getStatus() == RosterStatus.LOCKED)
+                .orElseThrow(() -> new ResourceNotFoundException("Published roster cycle not found for start date: " + startDate));
         return mapToExternalRosterCycleResponse(cycle);
     }
 
     public List<ExternalRosterAssignmentResponse> getAssignmentsByDate(LocalDate date) {
         List<RosterAssignment> assignments = assignmentRepository.findByRosterDate(date);
         return assignments.stream()
+                .filter(this::isPublishedOrLocked)
                 .map(this::mapToAssignmentResponse)
                 .toList();
     }
@@ -65,8 +69,17 @@ public class ExternalApiService {
         }
 
         return assignments.stream()
+                .filter(this::isPublishedOrLocked)
                 .map(this::mapToAssignmentResponse)
                 .toList();
+    }
+
+    private boolean isPublishedOrLocked(RosterAssignment a) {
+        if (a == null || a.getCycle() == null || a.getCycle().getStatus() == null) {
+            return false;
+        }
+        RosterStatus st = a.getCycle().getStatus();
+        return st == RosterStatus.PUBLISHED || st == RosterStatus.LOCKED;
     }
 
     public List<ExternalEmployeeResponse> getEmployees(boolean activeOnly) {

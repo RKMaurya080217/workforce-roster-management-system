@@ -63,6 +63,19 @@ public class ShiftHandoverService {
     }
 
     @Transactional(readOnly = true)
+    public List<HandoverResponse> getRecentHandoversForEmployee(Long employeeId) {
+        if (employeeId == null) {
+            return List.of();
+        }
+        return handoverRepository.findTop20ByOrderByHandoverDateDescCreatedAtDesc().stream()
+                .filter(h -> (h.getFromEmployee() != null && employeeId.equals(h.getFromEmployee().getId()))
+                        || h.getToEmployee() == null
+                        || employeeId.equals(h.getToEmployee().getId()))
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<HandoverResponse> getAllHandovers(LocalDate startDate, LocalDate endDate) {
         if (startDate != null && endDate != null) {
             return handoverRepository.findByHandoverDateBetweenOrderByHandoverDateDescCreatedAtDesc(startDate, endDate).stream()
@@ -141,8 +154,14 @@ public class ShiftHandoverService {
         ShiftHandover h = handoverRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Handover not found with id: " + id));
 
+        if (h.getFromEmployee() != null && h.getFromEmployee().getId().equals(employeeId)) {
+            throw new BusinessException("Handover creator cannot acknowledge their own handover.");
+        }
         if (h.getToEmployee() != null && !h.getToEmployee().getId().equals(employeeId)) {
             throw new BusinessException("Only the designated incoming employee can acknowledge this handover.");
+        }
+        if (h.getStatus() != HandoverStatus.OPEN && h.getStatus() != HandoverStatus.IN_PROGRESS) {
+            throw new BusinessException("Only open or in-progress handovers can be acknowledged. Current status: " + h.getStatus());
         }
 
         h.setStatus(HandoverStatus.ACKNOWLEDGED);
@@ -174,18 +193,28 @@ public class ShiftHandoverService {
         ShiftHandover h = handoverRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Handover not found with id: " + id));
 
-        if (!isAdmin && !h.getFromEmployee().getId().equals(employeeId) &&
-                (h.getToEmployee() == null || !h.getToEmployee().getId().equals(employeeId))) {
+        boolean isCreator = h.getFromEmployee() != null && h.getFromEmployee().getId().equals(employeeId);
+        boolean isReliever = h.getToEmployee() != null && h.getToEmployee().getId().equals(employeeId);
+        if (!isAdmin && !isCreator && !isReliever) {
             throw new BusinessException("You are not authorized to update this handover note.");
         }
 
         if (req.toEmployeeId() != null) {
+            if (!isAdmin && !isCreator) {
+                throw new BusinessException("Only an administrator or the handover creator may reassign the recipient.");
+            }
+            if (h.getFromEmployee() != null && req.toEmployeeId().equals(h.getFromEmployee().getId())) {
+                throw new BusinessException("An employee cannot handover a shift to themselves.");
+            }
             Employee toEmp = employeeRepository.findById(req.toEmployeeId())
                     .orElseThrow(() -> new ResourceNotFoundException("Target Employee not found with id: " + req.toEmployeeId()));
             h.setToEmployee(toEmp);
         }
 
         if (req.summary() != null && !req.summary().isBlank()) {
+            if (!isAdmin && !isCreator) {
+                throw new BusinessException("Only an administrator or the handover creator may edit the handover summary.");
+            }
             h.setSummary(req.summary().trim());
         }
         if (req.pendingTasks() != null) {

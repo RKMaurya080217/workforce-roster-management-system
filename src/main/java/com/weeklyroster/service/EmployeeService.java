@@ -111,9 +111,20 @@ public class EmployeeService {
 
 	@Transactional(readOnly = true)
 	public List<EmployeeResponse> active() {
-		Map<Long, String> prefMap = loadShiftPreferenceMap();
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		boolean isAdmin = !authenticationIsAuthenticated(auth) || isCurrentUserAdmin();
+		String currentUsername = getCurrentUsername();
+		Map<Long, String> prefMap = isAdmin ? loadShiftPreferenceMap() : Collections.emptyMap();
 		return employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-				.map(e -> toResponse(e, prefMap.get(e.getId())))
+				.map(e -> {
+					boolean isSelf = currentUsername != null && (
+							(e.getUser() != null && currentUsername.equalsIgnoreCase(e.getUser().getUsername()))
+									|| (e.getEmployeeCode() != null && currentUsername.equalsIgnoreCase(e.getEmployeeCode())));
+					if (isAdmin || isSelf) {
+						return toResponse(e, isAdmin ? prefMap.get(e.getId()) : loadShiftPreference(e.getId()));
+					}
+					return toDirectorySafeResponse(e);
+				})
 				.toList();
 	}
 
@@ -236,14 +247,37 @@ public class EmployeeService {
 	public EmployeeResponse update(Long id, EmployeeRequest request) {
 		Employee employee = employeeRepository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
-		if (!employee.getEmployeeCode().equals(request.employeeCode())
-				&& employeeRepository.existsByEmployeeCode(request.employeeCode())) {
+		String normalizedCode = request.employeeCode() != null ? request.employeeCode().trim().toUpperCase() : "";
+		if (normalizedCode.isBlank()) {
+			throw new BusinessException("Employee code is required");
+		}
+		if (!employee.getEmployeeCode().equalsIgnoreCase(normalizedCode)
+				&& employeeRepository.existsByEmployeeCode(normalizedCode)) {
 			throw new BusinessException("Employee code already exists");
 		}
-		if (!employee.getEmail().equals(request.email()) && employeeRepository.existsByEmail(request.email())) {
+		if (!employee.getEmail().equalsIgnoreCase(request.email().trim()) && employeeRepository.existsByEmail(request.email().trim())) {
 			throw new BusinessException("Employee email already exists");
 		}
+		if (request.pairedEmployeeId() != null) {
+			if (request.pairedEmployeeId().equals(id)) {
+				throw new BusinessException("An employee cannot be paired with themselves");
+			}
+			if (!employeeRepository.existsById(request.pairedEmployeeId())) {
+				throw new ResourceNotFoundException("Paired employee not found with id: " + request.pairedEmployeeId());
+			}
+		}
 		apply(employee, request);
+		employee.setEmployeeCode(normalizedCode);
+		if (employee.getUser() != null) {
+			String expectedUsername = normalizedCode.toLowerCase();
+			if (!expectedUsername.equalsIgnoreCase(employee.getUser().getUsername())) {
+				if (userRepository.existsByUsernameIgnoreCase(expectedUsername)) {
+					throw new BusinessException("Cannot sync login ID '" + expectedUsername + "' because username already exists");
+				}
+				employee.getUser().setUsername(expectedUsername);
+				userRepository.save(employee.getUser());
+			}
+		}
 		Employee saved = employeeRepository.save(employee);
 		if (devCredentialMirrorService != null) {
 			devCredentialMirrorService.updateProfile(saved, request.password());
@@ -257,11 +291,12 @@ public class EmployeeService {
 	@Transactional(readOnly = true)
 	public EmployeeResponse getMyProfile() {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-		if (auth == null || !auth.isAuthenticated()) {
+		if (auth == null || !authenticationIsAuthenticated(auth)) {
 			throw new org.springframework.security.access.AccessDeniedException("Authentication required to access profile");
 		}
 		String username = auth.getName();
-		Employee employee = employeeRepository.findByUserUsername(username)
+		Employee employee = employeeRepository.findByUserUsernameIgnoreCase(username)
+				.or(() -> employeeRepository.findByEmployeeCodeIgnoreCase(username))
 				.orElseThrow(() -> new ResourceNotFoundException("Employee profile not found for user: " + username));
 		return toResponse(employee);
 	}
@@ -269,11 +304,12 @@ public class EmployeeService {
 	@Transactional
 	public EmployeeResponse updateMyProfile(com.weeklyroster.dto.request.UpdateMyProfileRequest request) {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-		if (auth == null || !auth.isAuthenticated()) {
+		if (auth == null || !authenticationIsAuthenticated(auth)) {
 			throw new org.springframework.security.access.AccessDeniedException("Authentication required to update profile");
 		}
 		String username = auth.getName();
-		Employee employee = employeeRepository.findByUserUsername(username)
+		Employee employee = employeeRepository.findByUserUsernameIgnoreCase(username)
+				.or(() -> employeeRepository.findByEmployeeCodeIgnoreCase(username))
 				.orElseThrow(() -> new ResourceNotFoundException("Employee profile not found for user: " + username));
 
 		if (request.email() != null && !request.email().trim().equalsIgnoreCase(employee.getEmail())) {
@@ -306,9 +342,64 @@ public class EmployeeService {
 
 	@Transactional(readOnly = true)
 	public EmployeeResponse getById(Long id) {
-		return employeeRepository.findById(id)
-				.map(this::toResponse)
+		Employee emp = employeeRepository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		if (authenticationIsAuthenticated(auth) && !isCurrentUserAdmin()) {
+			String currentUsername = getCurrentUsername();
+			boolean isSelf = currentUsername != null && (
+					(emp.getUser() != null && currentUsername.equalsIgnoreCase(emp.getUser().getUsername()))
+							|| (emp.getEmployeeCode() != null && currentUsername.equalsIgnoreCase(emp.getEmployeeCode())));
+			if (!isSelf) {
+				throw new org.springframework.security.access.AccessDeniedException("You are not authorized to view another employee's profile");
+			}
+		}
+		return toResponse(emp);
+	}
+
+	private boolean authenticationIsAuthenticated(Authentication auth) {
+		return auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName());
+	}
+
+	private String getCurrentUsername() {
+		try {
+			Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+			if (authenticationIsAuthenticated(auth)) {
+				return auth.getName();
+			}
+		} catch (Exception ignored) {}
+		return null;
+	}
+
+	private boolean isCurrentUserAdmin() {
+		try {
+			Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+			if (auth != null && auth.getAuthorities() != null) {
+				return auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+			}
+		} catch (Exception ignored) {}
+		return false;
+	}
+
+	private EmployeeResponse toDirectorySafeResponse(Employee employee) {
+		return new EmployeeResponse(
+				employee.getId(),
+				employee.getEmployeeCode(),
+				employee.getFirstName(),
+				employee.getLastName(),
+				"",
+				employee.getGender(),
+				employee.isActive(),
+				null,
+				null,
+				null,
+				employee.getJoiningDate(),
+				null,
+				employee.getDepartment() != null ? employee.getDepartment() : "OPERATIONS",
+				employee.isDevelopmentTeam(),
+				employee.getMaxNightsPerWeek(),
+				employee.getPairedEmployeeId()
+		);
 	}
 
 	@Transactional

@@ -73,7 +73,7 @@ public class LeaveService {
 
         boolean hasOverlap = leaveRepository.existsOverlappingLeave(
                 employee.getId(),
-                List.of(LeaveStatus.PENDING, LeaveStatus.APPROVED, LeaveStatus.PENDING_MODIFICATION),
+                List.of(LeaveStatus.PENDING, LeaveStatus.APPROVED, LeaveStatus.PENDING_MODIFICATION, LeaveStatus.PENDING_CANCELLATION),
                 request.startDate(),
                 request.endDate()
         );
@@ -137,7 +137,7 @@ public class LeaveService {
 
         boolean hasOverlap = leaveRepository.existsOverlappingLeaveExcludingId(
                 leave.getEmployee().getId(),
-                List.of(LeaveStatus.PENDING, LeaveStatus.APPROVED, LeaveStatus.PENDING_MODIFICATION),
+                List.of(LeaveStatus.PENDING, LeaveStatus.APPROVED, LeaveStatus.PENDING_MODIFICATION, LeaveStatus.PENDING_CANCELLATION),
                 request.newStartDate(),
                 request.newEndDate(),
                 leave.getId()
@@ -272,6 +272,11 @@ public class LeaveService {
         List<RosterAssignment> affectedAssignments = assignmentRepository
                 .findByEmployeeIdAndRosterDateBetween(leave.getEmployee().getId(), leave.getStartDate(), leave.getEndDate());
         for (RosterAssignment assignment : affectedAssignments) {
+            if (!assignment.isOnLeave() && assignment.getShift() != null
+                    && assignment.getShift().getShiftType() != ShiftType.OFF
+                    && assignment.getPreviousShiftType() == null) {
+                assignment.setPreviousShiftType(assignment.getShift().getShiftType());
+            }
             assignment.setOnLeave(true);
             assignment.setWeeklyOff(false);
             if (offShift != null) {
@@ -402,8 +407,13 @@ public class LeaveService {
             LocalDate d = assignment.getRosterDate();
             boolean stillInLeave = !d.isBefore(newStart) && !d.isAfter(newEnd);
             if (!stillInLeave) {
-                assignment.setOnLeave(false);
+                restoreAssignmentAfterLeaveRemoval(assignment, offShift);
             } else {
+                if (!assignment.isOnLeave() && assignment.getShift() != null
+                        && assignment.getShift().getShiftType() != ShiftType.OFF
+                        && assignment.getPreviousShiftType() == null) {
+                    assignment.setPreviousShiftType(assignment.getShift().getShiftType());
+                }
                 assignment.setOnLeave(true);
                 assignment.setWeeklyOff(false);
                 if (offShift != null) {
@@ -419,6 +429,11 @@ public class LeaveService {
         List<RosterAssignment> newAssignments = assignmentRepository
                 .findByEmployeeIdAndRosterDateBetween(leave.getEmployee().getId(), newStart, newEnd);
         for (RosterAssignment assignment : newAssignments) {
+            if (!assignment.isOnLeave() && assignment.getShift() != null
+                    && assignment.getShift().getShiftType() != ShiftType.OFF
+                    && assignment.getPreviousShiftType() == null) {
+                assignment.setPreviousShiftType(assignment.getShift().getShiftType());
+            }
             assignment.setOnLeave(true);
             assignment.setWeeklyOff(false);
             if (offShift != null) {
@@ -507,10 +522,11 @@ public class LeaveService {
         leave.setAdminRemarks(request != null ? request.remarks() : "Cancellation approved");
         leave.setReviewedAt(LocalDateTime.now());
 
+        Shift offShift = shiftRepository.findByShiftType(ShiftType.OFF).orElse(null);
         List<RosterAssignment> affectedAssignments = assignmentRepository
                 .findByEmployeeIdAndRosterDateBetween(leave.getEmployee().getId(), leave.getStartDate(), leave.getEndDate());
         for (RosterAssignment assignment : affectedAssignments) {
-            assignment.setOnLeave(false);
+            restoreAssignmentAfterLeaveRemoval(assignment, offShift);
         }
         if (!affectedAssignments.isEmpty()) {
             assignmentRepository.saveAll(affectedAssignments);
@@ -539,6 +555,33 @@ public class LeaveService {
         }
 
         return toResponse(leave);
+    }
+
+    private void restoreAssignmentAfterLeaveRemoval(RosterAssignment assignment, Shift offShift) {
+        assignment.setOnLeave(false);
+        ShiftType prev = assignment.getPreviousShiftType();
+        if (prev != null && prev != ShiftType.OFF) {
+            Shift restored = shiftRepository.findByShiftType(prev).orElse(null);
+            if (restored != null) {
+                assignment.setShift(restored);
+                assignment.setWeeklyOff(false);
+                assignment.setAssignmentReason("Restored (" + prev.name() + ") after leave removal");
+                return;
+            }
+        }
+        // Fallback safely to GENERAL (weekday/working shift) or Weekly Off cleanly — never leave OFF with weeklyOff=false
+        Shift general = shiftRepository.findByShiftType(ShiftType.GENERAL).orElse(null);
+        if (general != null && (prev == null || prev != ShiftType.OFF)) {
+            assignment.setShift(general);
+            assignment.setWeeklyOff(false);
+            assignment.setAssignmentReason("Assigned GENERAL after leave cancellation");
+        } else {
+            if (offShift != null) {
+                assignment.setShift(offShift);
+            }
+            assignment.setWeeklyOff(true);
+            assignment.setAssignmentReason("Weekly Off (Leave Cancelled)");
+        }
     }
 
     @Transactional

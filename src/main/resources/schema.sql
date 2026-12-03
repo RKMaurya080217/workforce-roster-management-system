@@ -29,7 +29,10 @@ CREATE TABLE IF NOT EXISTS shifts (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     shift_type VARCHAR(30) NOT NULL UNIQUE,
     capacity INT NOT NULL,
-    active BOOLEAN NOT NULL DEFAULT TRUE
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    start_time TIME,
+    end_time TIME,
+    overnight BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS roster_cycles (
@@ -37,8 +40,18 @@ CREATE TABLE IF NOT EXISTS roster_cycles (
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     generated_at DATETIME(6) NOT NULL,
+    generation_mode VARCHAR(20) NOT NULL DEFAULT 'MANUAL',
+    status VARCHAR(20) NOT NULL DEFAULT 'GENERATED',
+    published_at DATETIME(6),
+    published_by VARCHAR(100),
+    locked_at DATETIME(6),
+    locked_by VARCHAR(100),
+    unlocked_at DATETIME(6),
+    unlocked_by VARCHAR(100),
+    unlock_reason VARCHAR(500),
     working_days INT DEFAULT 6,
-    CONSTRAINT uk_roster_cycles_dates UNIQUE (start_date, end_date)
+    CONSTRAINT uk_roster_cycles_dates UNIQUE (start_date, end_date),
+    INDEX idx_cycle_dates (start_date, end_date)
 );
 
 CREATE TABLE IF NOT EXISTS roster_assignments (
@@ -54,10 +67,15 @@ CREATE TABLE IF NOT EXISTS roster_assignments (
     previous_shift_type VARCHAR(30),
     override_reason VARCHAR(500),
     override_created_at DATETIME(6),
+    manual_assignment BOOLEAN DEFAULT FALSE,
+    assignment_source VARCHAR(30) DEFAULT 'AUTOMATIC',
     CONSTRAINT fk_assignments_cycle FOREIGN KEY (cycle_id) REFERENCES roster_cycles(id),
     CONSTRAINT fk_assignments_employee FOREIGN KEY (employee_id) REFERENCES employees(id),
     CONSTRAINT fk_assignments_shift FOREIGN KEY (shift_id) REFERENCES shifts(id),
-    CONSTRAINT uk_assignment_employee_date UNIQUE (employee_id, roster_date)
+    CONSTRAINT uk_assignment_employee_date UNIQUE (employee_id, roster_date),
+    INDEX idx_assignment_roster_date (roster_date),
+    INDEX idx_assignment_cycle_id (cycle_id),
+    INDEX idx_assignment_date_shift (roster_date, shift_id)
 );
 
 CREATE TABLE IF NOT EXISTS master_reference_data (
@@ -87,7 +105,6 @@ CREATE TABLE IF NOT EXISTS master_reference_data (
     last_seen_at DATETIME(6)
 );
 
-
 CREATE TABLE IF NOT EXISTS leave_requests (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     employee_id BIGINT NOT NULL,
@@ -98,7 +115,10 @@ CREATE TABLE IF NOT EXISTS leave_requests (
     admin_remarks VARCHAR(500),
     requested_at DATETIME(6) NOT NULL,
     reviewed_at DATETIME(6),
-    CONSTRAINT fk_leaves_employee FOREIGN KEY (employee_id) REFERENCES employees(id)
+    CONSTRAINT fk_leaves_employee FOREIGN KEY (employee_id) REFERENCES employees(id),
+    INDEX idx_leave_employee_status (employee_id, status),
+    INDEX idx_leave_status (status),
+    INDEX idx_leave_dates (start_date, end_date)
 );
 
 CREATE TABLE IF NOT EXISTS shift_handovers (
@@ -275,7 +295,18 @@ CREATE TABLE IF NOT EXISTS roster_generation_history (
     INDEX idx_rgh_fingerprint (fingerprint)
 );
 
-
+CREATE TABLE IF NOT EXISTS manual_roster_operations (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    cycle_id BIGINT,
+    operation_type VARCHAR(50) NOT NULL,
+    description VARCHAR(500),
+    admin_username VARCHAR(100),
+    created_at DATETIME(6) NOT NULL,
+    undone BOOLEAN NOT NULL DEFAULT FALSE,
+    undone_at DATETIME(6),
+    snapshot_json TEXT,
+    INDEX idx_mro_cycle_id (cycle_id)
+);
 
 CREATE TABLE IF NOT EXISTS recurring_shift_preferences (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -285,13 +316,14 @@ CREATE TABLE IF NOT EXISTS recurring_shift_preferences (
     preference_type VARCHAR(30) DEFAULT 'PREFERRED',
     start_date DATE,
     end_date DATE,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
     reason VARCHAR(500),
     created_by VARCHAR(100),
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6),
     CONSTRAINT fk_recurring_pref_emp FOREIGN KEY (employee_id) REFERENCES employees(id),
-    INDEX idx_recurring_emp (employee_id)
+    INDEX idx_rsp_emp (employee_id),
+    INDEX idx_rsp_day (day_of_week)
 );
 
 CREATE TABLE IF NOT EXISTS date_shift_preferences (

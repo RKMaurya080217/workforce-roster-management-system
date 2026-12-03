@@ -73,13 +73,6 @@ public class DataInitializer {
 				admin.setRole(Role.ROLE_ADMIN);
 				admin.setEnabled(true);
 				userRepository.save(admin);
-			} else {
-				User primaryAdmin = existingAdmins.get(0);
-				if (!adminUsername.equalsIgnoreCase(primaryAdmin.getUsername())) {
-					System.out.println(">>> Normalizing existing admin username from '" + primaryAdmin.getUsername() + "' to '" + adminUsername + "' <<<");
-					primaryAdmin.setUsername(adminUsername);
-					userRepository.save(primaryAdmin);
-				}
 			}
 
 			// Clean up any stray ephemeral test employees left in local database
@@ -117,27 +110,35 @@ public class DataInitializer {
 			List<User> allUsers = userRepository.findAll();
 			for (Employee emp : employeeRepository.findAll()) {
 				String uname = emp.getEmployeeCode().toLowerCase();
+				boolean isNewUser = false;
 				User user = allUsers.stream()
 						.filter(u -> u.getUsername() != null && u.getUsername().equalsIgnoreCase(uname))
 						.findFirst()
-						.orElseGet(() -> {
-							User u = new User();
-							u.setUsername(uname);
-							u.setRole(Role.ROLE_EMPLOYEE);
-							return u;
-						});
-				user.setPassword(passwordEncoder.encode("password123"));
-				user.setEnabled(true);
-				user = userRepository.save(user);
-				emp.setUser(user);
-				if (emp.getEmail() != null && emp.getEmail().contains("rajat.b13.")) {
-					emp.setEmail("rkmaurya080217@gmail.com");
+						.orElse(null);
+				if (user == null) {
+					isNewUser = true;
+					user = new User();
+					user.setUsername(uname);
+					user.setRole(Role.ROLE_EMPLOYEE);
+					user.setPassword(passwordEncoder.encode("password123"));
+					user.setEnabled(emp.isActive());
+					user = userRepository.save(user);
+				}
+				boolean empNeedsSave = false;
+				if (emp.getUser() == null || !emp.getUser().getId().equals(user.getId())) {
+					emp.setUser(user);
+					empNeedsSave = true;
 				}
 				if (emp.getLastName() == null) {
 					emp.setLastName("");
+					empNeedsSave = true;
 				}
-				employeeRepository.save(emp);
-				System.out.println("  -> Synchronized user credentials for: " + uname);
+				if (empNeedsSave) {
+					employeeRepository.save(emp);
+				}
+				if (isNewUser) {
+					System.out.println("  -> Initialized credentials for new employee user: " + uname);
+				}
 			}
 
 			// BATCH 116: Seed employee scheduling configurations (Department, Dev Team, Night Caps, Pairing)

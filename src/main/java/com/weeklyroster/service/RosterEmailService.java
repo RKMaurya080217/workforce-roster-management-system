@@ -59,7 +59,7 @@ public class RosterEmailService {
     @Value("${roster.auto-email.enabled:true}")
     private boolean autoEmailEnabled;
 
-    @Value("${spring.mail.username:${MAIL_USERNAME:${SPRING_MAIL_USERNAME:${SMTP_USERNAME:rajatkumarmaury@gmail.com}}}}")
+    @Value("${spring.mail.username:${MAIL_USERNAME:${SPRING_MAIL_USERNAME:${SMTP_USERNAME:}}}}")
     private String mailUsername;
 
     @Value("${spring.mail.password:${MAIL_APP_PASSWORD:${SPRING_MAIL_PASSWORD:${MAIL_PASSWORD:}}}}")
@@ -131,7 +131,7 @@ public class RosterEmailService {
 
     @Transactional
     public List<EmailDeliveryLogResponse> distributeFinalRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode, String adminMessage) {
-        if (cycle != null) {
+        if (cycle != null && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.PUBLISHED && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.LOCKED) {
             cycle.setStatus(com.weeklyroster.entity.RosterStatus.FINAL);
         }
         return distributeRosterEmails(cycle, cycleResponse, mode, adminMessage);
@@ -168,7 +168,8 @@ public class RosterEmailService {
         if (mode == GenerationMode.MANUAL) {
             if (cycle.getStatus() != null && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.PUBLISHED 
                     && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.FINAL 
-                    && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.LOCKED) {
+                    && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.LOCKED
+                    && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.TENTATIVE) {
                 log.warn("[WRMS EMAIL] Manual email distribution rejected for cycle #{} (status: {}). "
                         + "Manual roster emails are STRICTLY RESTRICTED to PUBLISHED, FINAL, or LOCKED cycles. "
                         + "Draft / Candidate / Selected rosters must NEVER send emails.",
@@ -208,11 +209,32 @@ public class RosterEmailService {
                 ? cycleResponse.assignments().stream().collect(Collectors.groupingBy(RosterAssignmentResponse::employeeId))
                 : Map.of();
 
+        EmailType targetEmailType = resolveEmailType(cycle, mode);
+        List<EmailDeliveryLog> existingSentLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
+        Map<Long, EmailDeliveryLog> sentByEmployeeId = new java.util.HashMap<>();
+        if (existingSentLogs != null) {
+            for (EmailDeliveryLog existing : existingSentLogs) {
+                if (existing.getEmployee() == null) continue;
+                boolean typeMatch = existing.getEmailType() == targetEmailType
+                        || (targetEmailType == EmailType.FINAL_ROSTER && existing.getEmailType() == EmailType.WEEKLY_ROSTER_DISTRIBUTION);
+                if (typeMatch) {
+                    sentByEmployeeId.putIfAbsent(existing.getEmployee().getId(), existing);
+                }
+            }
+        }
+
         List<EmailDeliveryLogResponse> results = new ArrayList<>();
 
         for (Employee emp : activeEmployees) {
+            EmailDeliveryLog alreadySent = sentByEmployeeId.get(emp.getId());
+            if (alreadySent != null) {
+                log.info("[WRMS EMAIL] Employee {} <{}> already received {} email for cycle #{}. Skipping duplicate dispatch.",
+                        emp.getEmployeeCode(), emp.getEmail(), targetEmailType, cycle.getId());
+                results.add(toResponse(alreadySent));
+                continue;
+            }
             List<RosterAssignmentResponse> myShifts = assignmentsByEmp.getOrDefault(emp.getId(), List.of());
-            EmailDeliveryLog deliveryLog = sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, mode, adminMessage);
+            EmailDeliveryLog deliveryLog = sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, mode, adminMessage, false);
             results.add(toResponse(deliveryLog));
         }
 
@@ -298,31 +320,54 @@ public class RosterEmailService {
                                     byte[] excelBytes,
                                     byte[] imageBytes,
                                     GenerationMode mode,
-                                            String adminMessage) {
+                                    String adminMessage) {
+        return sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, mode, adminMessage, true);
+    }
 
-        EmailType targetEmailType = (mode == GenerationMode.AUTOMATIC && (cycle.getStatus() == com.weeklyroster.entity.RosterStatus.TENTATIVE || cycle.getStatus() == com.weeklyroster.entity.RosterStatus.GENERATED))
+    private EmailType resolveEmailType(RosterCycle cycle, GenerationMode mode) {
+        return (mode == GenerationMode.AUTOMATIC && (cycle.getStatus() == com.weeklyroster.entity.RosterStatus.TENTATIVE || cycle.getStatus() == com.weeklyroster.entity.RosterStatus.GENERATED))
                 ? EmailType.TENTATIVE_ROSTER
                 : ((cycle.getStatus() == com.weeklyroster.entity.RosterStatus.FINAL || cycle.getStatus() == com.weeklyroster.entity.RosterStatus.LOCKED)
                 ? EmailType.FINAL_ROSTER
                 : EmailType.WEEKLY_ROSTER_DISTRIBUTION);
+    }
 
-        // BATCH 94: Idempotency check across BOTH AUTOMATIC and MANUAL modes.
-        // Prevents duplicate emails when an admin clicks Publish multiple times,
-        // refreshes the page, or when automatic scheduler runs idempotently.
-        List<EmailDeliveryLog> sentForEmp = emailLogRepository.findByCycleAndEmployeeAndEmailTypeAndStatus(cycle, emp, targetEmailType, EmailDeliveryStatus.SENT);
-        if (sentForEmp == null || sentForEmp.isEmpty()) {
-            List<EmailDeliveryLog> allSent = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
-            if (allSent != null) {
-                sentForEmp = allSent.stream()
-                        .filter(l -> l.getEmployee() != null && l.getEmployee().getId().equals(emp.getId()))
-                        .filter(l -> l.getEmailType() == targetEmailType || (targetEmailType == EmailType.FINAL_ROSTER && l.getEmailType() == EmailType.WEEKLY_ROSTER_DISTRIBUTION))
-                        .toList();
+    private String safeFullName(Employee emp) {
+        if (emp == null) return "Employee";
+        String first = emp.getFirstName() != null ? emp.getFirstName().trim() : "";
+        String last = emp.getLastName() != null ? emp.getLastName().trim() : "";
+        String full = (first + " " + last).trim();
+        return full.isEmpty() ? (emp.getEmployeeCode() != null ? emp.getEmployeeCode() : "Employee") : full;
+    }
+
+    EmailDeliveryLog sendToEmployee(RosterCycle cycle, Employee emp,
+                                    List<RosterAssignmentResponse> myShifts,
+                                    List<Shift> shifts,
+                                    byte[] excelBytes,
+                                    byte[] imageBytes,
+                                    GenerationMode mode,
+                                    String adminMessage,
+                                    boolean checkSentCache) {
+
+        EmailType targetEmailType = resolveEmailType(cycle, mode);
+        String employeeFullName = safeFullName(emp);
+
+        if (checkSentCache) {
+            List<EmailDeliveryLog> sentForEmp = emailLogRepository.findByCycleAndEmployeeAndEmailTypeAndStatus(cycle, emp, targetEmailType, EmailDeliveryStatus.SENT);
+            if (sentForEmp == null || sentForEmp.isEmpty()) {
+                List<EmailDeliveryLog> allSent = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
+                if (allSent != null) {
+                    sentForEmp = allSent.stream()
+                            .filter(l -> l.getEmployee() != null && l.getEmployee().getId().equals(emp.getId()))
+                            .filter(l -> l.getEmailType() == targetEmailType || (targetEmailType == EmailType.FINAL_ROSTER && l.getEmailType() == EmailType.WEEKLY_ROSTER_DISTRIBUTION))
+                            .toList();
+                }
             }
-        }
-        if (sentForEmp != null && !sentForEmp.isEmpty()) {
-            log.info("[WRMS EMAIL] Employee {} <{}> already received {} email for cycle #{}. Skipping duplicate dispatch.",
-                    emp.getEmployeeCode(), emp.getEmail(), targetEmailType, cycle.getId());
-            return sentForEmp.get(0);
+            if (sentForEmp != null && !sentForEmp.isEmpty()) {
+                log.info("[WRMS EMAIL] Employee {} <{}> already received {} email for cycle #{}. Skipping duplicate dispatch.",
+                        emp.getEmployeeCode(), emp.getEmail(), targetEmailType, cycle.getId());
+                return sentForEmp.get(0);
+            }
         }
 
         EmailDeliveryLog deliveryLog = new EmailDeliveryLog();
@@ -334,11 +379,7 @@ public class RosterEmailService {
         deliveryLog.setSentAt(LocalDateTime.now());
         deliveryLog.setMode(mode != null ? mode : GenerationMode.MANUAL);
 
-        EmailType emailType = (mode == GenerationMode.AUTOMATIC && (cycle.getStatus() == com.weeklyroster.entity.RosterStatus.TENTATIVE || cycle.getStatus() == com.weeklyroster.entity.RosterStatus.GENERATED))
-                ? EmailType.TENTATIVE_ROSTER
-                : ((cycle.getStatus() == com.weeklyroster.entity.RosterStatus.FINAL || cycle.getStatus() == com.weeklyroster.entity.RosterStatus.LOCKED)
-                ? EmailType.FINAL_ROSTER
-                : EmailType.WEEKLY_ROSTER_DISTRIBUTION);
+        EmailType emailType = targetEmailType;
 
         deliveryLog.setEmailType(emailType);
 
@@ -352,7 +393,7 @@ public class RosterEmailService {
             emailBody = "=======================================================\n"
                     + "  🟠 TENTATIVE ROSTER — SUBJECT TO CHANGE\n"
                     + "=======================================================\n\n"
-                    + "Dear " + emp.getFirstName() + " " + emp.getLastName() + ",\n\n"
+                    + "Dear " + employeeFullName + ",\n\n"
                     + "This is a tentative roster for the upcoming cycle (" + dateRange + ").\n"
                     + "Employees may review their assigned shifts and submit eligible change/leave requests before the review deadline.\n"
                     + "Review Deadline: Sunday 4:00 PM IST.\n"
@@ -371,7 +412,7 @@ public class RosterEmailService {
             emailBody = "=======================================================\n"
                     + "  🟢 FINAL ROSTER — LOCKED\n"
                     + "=======================================================\n\n"
-                    + "Dear " + emp.getFirstName() + " " + emp.getLastName() + ",\n\n"
+                    + "Dear " + employeeFullName + ",\n\n"
                     + "This is the final roster for the upcoming week (" + dateRange + ").\n"
                     + "The roster has been finalized after the employee review period and approved changes.\n"
                     + "No further changes will be accepted through the normal employee request workflow.\n\n"
@@ -386,7 +427,7 @@ public class RosterEmailService {
                     + "Weekly Roster Management System (WRMS)";
         } else {
             subject = "WRMS Weekly Roster — " + dateRange;
-            emailBody = "Dear " + emp.getFirstName() + " " + emp.getLastName() + ",\n\n"
+            emailBody = "Dear " + employeeFullName + ",\n\n"
                     + "Here is your duty roster for the weekly cycle (" + dateRange + "):\n\n"
                     + personalSchedule + "\n"
                     + "Attached please find:\n"
@@ -405,15 +446,15 @@ public class RosterEmailService {
         }
 
         log.info("Preparing weekly roster email for {} <{}> (Subject: '{}')",
-                emp.getFirstName() + " " + emp.getLastName(), deliveryLog.getRecipientEmail(), subject);
+                employeeFullName, deliveryLog.getRecipientEmail(), subject);
 
         // Build HTML template
         String htmlBody = buildHtmlEmailTemplate(emailType, emp, dateRange, personalSchedule, adminMessage);
 
         // Build EmailMessage
         EmailMessage.Builder msgBuilder = EmailMessage.builder()
-                .to(deliveryLog.getRecipientEmail(), emp.getFirstName() + " " + emp.getLastName())
-                .from(mailUsername != null && !mailUsername.isBlank() ? mailUsername : "rajatkumarmaury@gmail.com", "WRMS")
+                .to(deliveryLog.getRecipientEmail(), employeeFullName)
+                .from(mailUsername != null && !mailUsername.isBlank() ? mailUsername : "noreply@weeklyroster.local", "WRMS")
                 .subject(subject)
                 .textBody(emailBody)
                 .htmlBody(htmlBody);
@@ -456,7 +497,7 @@ public class RosterEmailService {
                  "  Instance: {}\n" +
                  "  Cycle: {} -> {}\n" +
                  "  Recipient: {}\n" +
-                 "  Email Type: WEEKLY_ROSTER_DISTRIBUTION\n" +
+                 "  Email Type: {}\n" +
                  "  Status: {}",
                 nowIst.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")),
                 nowUtc.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")),
@@ -464,6 +505,7 @@ public class RosterEmailService {
                 instanceInfo,
                 cycle.getStartDate(), cycle.getEndDate(),
                 deliveryLog.getRecipientEmail(),
+                emailType != null ? emailType.name() : "WEEKLY_ROSTER_DISTRIBUTION",
                 deliveryLog.getStatus());
 
         return emailLogRepository.save(deliveryLog);
@@ -550,7 +592,7 @@ public class RosterEmailService {
      * Admin-controlled transactional email test.
      */
     public Map<String, Object> sendTestEmail(String toEmail) {
-        String from = (mailUsername != null && !mailUsername.isBlank()) ? mailUsername : "rajatkumarmaury@gmail.com";
+        String from = (mailUsername != null && !mailUsername.isBlank()) ? mailUsername : "noreply@weeklyroster.local";
         String recipient = (toEmail != null && !toEmail.isBlank()) ? toEmail : from;
         String subject = "WRMS Transactional Email Test";
         String body = "WRMS Transactional Email configuration is working successfully via " + emailService.getActiveProviderName() + ".";

@@ -38,6 +38,9 @@ public class RosterController {
     private final RosterEmailService rosterEmailService;
     private final com.weeklyroster.service.RosterSchedulerService rosterSchedulerService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.weeklyroster.repository.RosterCycleRepository cycleRepository;
+
     @org.springframework.beans.factory.annotation.Autowired
     public RosterController(RosterService rosterService,
                             RosterEmailService rosterEmailService,

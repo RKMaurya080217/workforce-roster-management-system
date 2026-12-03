@@ -1,4 +1,4 @@
-
+﻿
 /* ==========================================================================
    BATCH 46: MOBILE SIDEBAR & NAVIGATION STABILIZATION HELPERS
    ========================================================================== */
@@ -68,15 +68,15 @@ function getRosterStatusBadgeHtml(status) {
   if (!status) status = "GENERATED";
   const st = String(status).toUpperCase();
   if (st === "TENTATIVE") {
-    return `<span class="roster-lifecycle-badge badge-tentative" style="background:#fff7ed; color:#c2410c; border:1px solid #ffedd5; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">🟠 TENTATIVE</span>`;
+    return `<span class="roster-lifecycle-badge badge-tentative" style="background:#fff7ed; color:#c2410c; border:1px solid #ffedd5; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">ðŸŸ  TENTATIVE</span>`;
   }
   if (st === "FINAL" || st === "LOCKED") {
-    return `<span class="roster-lifecycle-badge badge-final" style="background:#f0fdf4; color:#15803d; border:1px solid #dcfce7; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">🟢 FINAL — LOCKED</span>`;
+    return `<span class="roster-lifecycle-badge badge-final" style="background:#f0fdf4; color:#15803d; border:1px solid #dcfce7; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">ðŸŸ¢ FINAL â€” LOCKED</span>`;
   }
   if (st === "DRAFT") {
-    return `<span class="roster-lifecycle-badge badge-draft" style="background:#f8fafc; color:#64748b; border:1px solid #e2e8f0; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">⚪ DRAFT</span>`;
+    return `<span class="roster-lifecycle-badge badge-draft" style="background:#f8fafc; color:#64748b; border:1px solid #e2e8f0; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">âšª DRAFT</span>`;
   }
-  return `<span class="roster-lifecycle-badge badge-${escapeHTML(st.toLowerCase())}" style="background:#eff6ff; color:#1d4ed8; border:1px solid #dbeafe; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">⚙️ ${escapeHTML(st)}</span>`;
+  return `<span class="roster-lifecycle-badge badge-${escapeHTML(st.toLowerCase())}" style="background:#eff6ff; color:#1d4ed8; border:1px solid #dbeafe; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">âš™ï¸ ${escapeHTML(st)}</span>`;
 }
 window.getRosterStatusBadgeHtml = getRosterStatusBadgeHtml;
 /**
@@ -909,7 +909,7 @@ function showAdminTestPushModal() {
   const employees = state.employees || [];
   let employeeOptions = `<option value="">My Device (Admin)</option>`;
   for (const emp of employees) {
-    employeeOptions += `<option value="${emp.id}">${emp.employeeCode} — ${emp.firstName} ${emp.lastName}</option>`;
+    employeeOptions += `<option value="${emp.id}">${emp.employeeCode} â€” ${emp.firstName} ${emp.lastName}</option>`;
   }
 
   const modal = document.createElement("div");
@@ -920,13 +920,13 @@ function showAdminTestPushModal() {
     <div class="modal-card" style="max-width:440px; width:90%; background:var(--surface, #ffffff); border-radius:12px; padding:20px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
         <h3 style="margin:0; font-size:1.1rem; display:flex; align-items:center; gap:8px;">
-          <span>📲</span> Send Test Push Notification
+          <span>ðŸ“²</span> Send Test Push Notification
         </h3>
         <button id="closeTestPushModalBtn" style="background:none; border:none; font-size:1.3rem; cursor:pointer; color:var(--text-muted, #94a3b8);">&times;</button>
       </div>
       <p style="font-size:0.82rem; color:var(--text-muted, #64748b); margin-bottom:14px;">
         Test whether the target device receives the exact test message:
-        <br><strong style="color:var(--text, #1e293b);">"WRMS test notification — your mobile push notification is working."</strong>
+        <br><strong style="color:var(--text, #1e293b);">"WRMS test notification â€” your mobile push notification is working."</strong>
       </p>
       <div class="form-group" style="margin-bottom:16px;">
         <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:6px;">Select Target Recipient:</label>
@@ -1011,7 +1011,7 @@ async function showPushDiagnosticsModal() {
     <div class="modal-card" style="max-width:520px; width:92%; background:var(--surface, #ffffff); border-radius:12px; padding:20px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h3 style="margin:0; font-size:1.1rem; display:flex; align-items:center; gap:8px;">
-          <span>🔍</span> Web Push Diagnostic Status
+          <span>ðŸ”</span> Web Push Diagnostic Status
         </h3>
         <button id="closePushDiagModalBtn" style="background:none; border:none; font-size:1.3rem; cursor:pointer; color:var(--text-muted, #94a3b8);">&times;</button>
       </div>
@@ -1086,7 +1086,7 @@ function checkAndShowMobilePushPrompt() {
   banner.style.cssText = "position:fixed; bottom:20px; left:20px; right:20px; max-width:440px; margin:0 auto; background:var(--surface, #ffffff); border:1px solid var(--border-color, #e2e8f0); border-radius:12px; box-shadow:0 10px 25px -5px rgba(0,0,0,0.15); padding:14px 16px; z-index:9999; display:flex; flex-direction:column; gap:10px; animation:slideUp 0.3s ease;";
   banner.innerHTML = `
     <div style="display:flex; align-items:flex-start; gap:12px;">
-      <div style="font-size:1.5rem; line-height:1;">🔔</div>
+      <div style="font-size:1.5rem; line-height:1;">ðŸ””</div>
       <div style="flex:1;">
         <div style="font-weight:700; font-size:0.92rem; color:var(--text, #1e293b); margin-bottom:2px;">Enable Push Notifications</div>
         <div style="font-size:0.8rem; color:var(--text-muted, #64748b); line-height:1.35;">Receive your weekly duty roster and schedule updates directly on this device.</div>
@@ -1618,7 +1618,7 @@ async function loadAdminSystemHealth() {
         <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
           <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:700;">Database Engine</div>
           <div style="margin-top:4px; font-weight:700; color:${isSqlite ? '#0284c7' : '#059669'}; display:flex; align-items:center; gap:6px;">
-            <span>${isSqlite ? '🗄️' : '🐬'}</span>
+            <span>${isSqlite ? 'ðŸ—„ï¸' : 'ðŸ¬'}</span>
             <span>${h.databaseEngine || 'Configured Database'}</span>
           </div>
         </div>
@@ -1626,7 +1626,7 @@ async function loadAdminSystemHealth() {
         <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
           <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:700;">Active Environment</div>
           <div style="margin-top:4px; font-weight:700; color:${isProd ? '#16a34a' : '#d97706'}; display:flex; align-items:center; gap:6px;">
-            <span>${isProd ? '☁️' : '💻'}</span>
+            <span>${isProd ? 'â˜ï¸' : 'ðŸ’»'}</span>
             <span>${(h.activeProfile || 'local').toUpperCase()}</span>
           </div>
         </div>
@@ -1634,7 +1634,7 @@ async function loadAdminSystemHealth() {
         <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
           <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:700;">Email Notification Dispatch</div>
           <div style="margin-top:4px; font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-            <span>📬</span>
+            <span>ðŸ“¬</span>
             <span>${h.emailProvider || 'Brevo Email Service'}</span>
           </div>
         </div>
@@ -1642,7 +1642,7 @@ async function loadAdminSystemHealth() {
         <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:10px;">
           <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase; font-weight:700;">Server Timezone</div>
           <div style="margin-top:4px; font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-            <span>🕒</span>
+            <span>ðŸ•’</span>
             <span>${h.serverTimezone || 'Asia/Kolkata'}</span>
           </div>
         </div>
@@ -2608,7 +2608,7 @@ async function renderDashboardView() {
         <div>
           <div style="display:flex; align-items:center; gap:8px;">
             <strong>Operational Overview</strong>
-            <span class="interactive-badge-hint">⚡ Click for Cycle Breakdown</span>
+            <span class="interactive-badge-hint">âš¡ Click for Cycle Breakdown</span>
           </div>
           <span style="display:block; font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
             ${activeCycle ? `Active Roster Cycle: <strong>${formatDate(activeCycle.startDate)}</strong> to <strong>${formatDate(activeCycle.endDate)}</strong> (${activeCycle.assignments?.length || 0} assignments)` : 'No active roster cycle generated yet'}
@@ -2620,10 +2620,10 @@ async function renderDashboardView() {
             <span>Generate Roster</span>
           </button>
           <button class="btn btn-secondary btn-sm" id="dashHolidaysBtn" title="View Official Holiday Calendar">
-            <span>📅 Holidays</span>
+            <span>ðŸ“… Holidays</span>
           </button>
           <button class="btn btn-secondary btn-sm" id="dashWorkReportBtn" title="View Employee Work-Day Report">
-            <span>📊 Work Report</span>
+            <span>ðŸ“Š Work Report</span>
           </button>
           <button class="btn btn-secondary btn-sm" id="dashViewRosterBtn">View Full Roster</button>
         </div>
@@ -2638,9 +2638,9 @@ async function renderDashboardView() {
             <span class="stat-label">Total Workforce</span>
             <span class="stat-value">${data.totalEmployees}</span>
             <small style="color:var(--text-muted); font-size:0.76rem;">${data.activeEmployees} active &bull; ${data.inactiveEmployees} inactive</small>
-            <div><span class="interactive-badge-hint">⚡ Hover/Click for Staff</span></div>
+            <div><span class="interactive-badge-hint">âš¡ Hover/Click for Staff</span></div>
           </div>
-          <div class="stat-icon emerald">👥</div>
+          <div class="stat-icon emerald">ðŸ‘¥</div>
         </div>
 
         <!-- Card 2: Working Today -->
@@ -2649,9 +2649,9 @@ async function renderDashboardView() {
             <span class="stat-label">Active on Duty Today</span>
             <span class="stat-value">${workingTodayList.length}</span>
             <small style="color:var(--text-muted); font-size:0.76rem;">Morning: ${morningList.length} &bull; General: ${generalList.length} &bull; Evening: ${eveningList.length} &bull; Night: ${nightList.length}</small>
-            <div><span class="interactive-badge-hint">⚡ Hover/Click for Duty List</span></div>
+            <div><span class="interactive-badge-hint">âš¡ Hover/Click for Duty List</span></div>
           </div>
-          <div class="stat-icon indigo">⏱️</div>
+          <div class="stat-icon indigo">â±ï¸</div>
         </div>
 
         <!-- Card 3: OFF / Leave Today -->
@@ -2660,9 +2660,9 @@ async function renderDashboardView() {
             <span class="stat-label">Weekly OFF / Leave Today</span>
             <span class="stat-value">${offList.length + leaveList.length}</span>
             <small style="color:var(--text-muted); font-size:0.76rem;">${offList.length} OFF &bull; ${leaveList.length} on leave</small>
-            <div><span class="interactive-badge-hint">⚡ Hover/Click for Names</span></div>
+            <div><span class="interactive-badge-hint">âš¡ Hover/Click for Names</span></div>
           </div>
-          <div class="stat-icon">🌴</div>
+          <div class="stat-icon">ðŸŒ´</div>
         </div>
 
         <!-- Card 4: Pending Leaves -->
@@ -2671,9 +2671,9 @@ async function renderDashboardView() {
             <span class="stat-label">Pending Leave Requests</span>
             <span class="stat-value" style="${pendingLeaves.length > 0 ? 'color:var(--danger);' : ''}">${pendingLeaves.length}</span>
             <small style="color:var(--text-muted); font-size:0.76rem;">Requires admin review</small>
-            <div><span class="interactive-badge-hint">⚡ Hover/Click for Queue</span></div>
+            <div><span class="interactive-badge-hint">âš¡ Hover/Click for Queue</span></div>
           </div>
-          <div class="stat-icon rose">📋</div>
+          <div class="stat-icon rose">ðŸ“‹</div>
         </div>
 
       </div>
@@ -2695,7 +2695,7 @@ async function renderDashboardView() {
                 <span class="stat-label" style="color:var(--shift-morning-color);">Morning (${getShiftTimingDisplay('MORNING')})</span>
                 <strong>${morningList.length} / 1 Assigned</strong>
                 <span style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Required: 1 &bull; Assigned: ${morningList.length}</span>
-                <div><span class="interactive-badge-hint">⚡ View Staff</span></div>
+                <div><span class="interactive-badge-hint">âš¡ View Staff</span></div>
               </div>
               <span class="badge morning">M</span>
             </div>
@@ -2705,7 +2705,7 @@ async function renderDashboardView() {
                 <span class="stat-label" style="color:var(--shift-general-color);">General (${getShiftTimingDisplay('GENERAL')})</span>
                 <strong>${generalList.length} / 1 Assigned</strong>
                 <span style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Required: 1 &bull; Assigned: ${generalList.length}</span>
-                <div><span class="interactive-badge-hint">⚡ View Staff</span></div>
+                <div><span class="interactive-badge-hint">âš¡ View Staff</span></div>
               </div>
               <span class="badge general">G</span>
             </div>
@@ -2715,7 +2715,7 @@ async function renderDashboardView() {
                 <span class="stat-label" style="color:var(--shift-evening-color);">Evening (${getShiftTimingDisplay('EVENING')})</span>
                 <strong>${eveningList.length} / 1 Assigned</strong>
                 <span style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Required: 1 &bull; Assigned: ${eveningList.length}</span>
-                <div><span class="interactive-badge-hint">⚡ View Staff</span></div>
+                <div><span class="interactive-badge-hint">âš¡ View Staff</span></div>
               </div>
               <span class="badge evening">E</span>
             </div>
@@ -2725,7 +2725,7 @@ async function renderDashboardView() {
                 <span class="stat-label" style="color:var(--shift-night-color);">Night (${getShiftTimingDisplay('NIGHT')})</span>
                 <strong>${nightList.length} / 1 Assigned</strong>
                 <span style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Required: 1 (Exact) &bull; Assigned: ${nightList.length}</span>
-                <div><span class="interactive-badge-hint">⚡ View Staff</span></div>
+                <div><span class="interactive-badge-hint">âš¡ View Staff</span></div>
               </div>
               <span class="badge night">N</span>
             </div>
@@ -2735,7 +2735,7 @@ async function renderDashboardView() {
                 <span class="stat-label" style="color:var(--shift-off-color);">Weekly OFF</span>
                 <strong>${offList.length} Staff</strong>
                 <span style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Scheduled Non-Working</span>
-                <div><span class="interactive-badge-hint">⚡ View Staff</span></div>
+                <div><span class="interactive-badge-hint">âš¡ View Staff</span></div>
               </div>
               <span class="badge off">OFF</span>
             </div>
@@ -2745,7 +2745,7 @@ async function renderDashboardView() {
                 <span class="stat-label" style="color:var(--shift-leave-color);">Approved Leave</span>
                 <strong>${leaveList.length} Staff</strong>
                 <span style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Approved Absences</span>
-                <div><span class="interactive-badge-hint">⚡ View Staff</span></div>
+                <div><span class="interactive-badge-hint">âš¡ View Staff</span></div>
               </div>
               <span class="badge leave">LV</span>
             </div>
@@ -2766,15 +2766,15 @@ async function renderDashboardView() {
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <div class="filter-group">
               <button class="btn btn-primary btn-sm" id="dashScheduleDayBtn" style="font-weight:700;">
-                📅 Day-Wise View
+                ðŸ“… Day-Wise View
               </button>
               <button class="btn btn-secondary btn-sm" id="dashScheduleEmpBtn" style="font-weight:700;">
-                👥 Employee-Wise View
+                ðŸ‘¥ Employee-Wise View
               </button>
             </div>
             ${activeCycle ? `
-              <button class="btn btn-secondary btn-sm" id="dashScheduleExcelBtn" title="Export Excel (.xlsx)">📥 Excel</button>
-              <button class="btn btn-secondary btn-sm" id="dashScheduleImageBtn" title="Export Image (.png)">🖼️ Image</button>
+              <button class="btn btn-secondary btn-sm" id="dashScheduleExcelBtn" title="Export Excel (.xlsx)">ðŸ“¥ Excel</button>
+              <button class="btn btn-secondary btn-sm" id="dashScheduleImageBtn" title="Export Image (.png)">ðŸ–¼ï¸ Image</button>
             ` : ''}
           </div>
         </div>
@@ -2890,7 +2890,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("cardWorkforce", {
       title: "Workforce Directory",
       subtitle: `${activeEmployees.length} Active, ${details.inactiveEmployees?.length || 0} Inactive`,
-      icon: "👥",
+      icon: "ðŸ‘¥",
       countLabel: `${activeEmployees.length} Active Staff`,
       targetView: "employees",
       employees: activeEmployees.map(e => ({ name: `${e.firstName} ${e.lastName || ''}`.trim(), code: e.employeeCode, tag: e.gender, active: e.active })),
@@ -2901,7 +2901,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("cardWorkingToday", {
       title: "Active On Duty Today",
       subtitle: "Personnel assigned to active working shifts",
-      icon: "⏱️",
+      icon: "â±ï¸",
       countLabel: `${workingTodayList.length} On Duty`,
       targetView: "roster",
       employees: workingTodayList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.shiftType })),
@@ -2912,7 +2912,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("cardOffLeaveToday", {
       title: "Weekly OFF & Approved Leaves",
       subtitle: "Personnel not on active duty today",
-      icon: "🌴",
+      icon: "ðŸŒ´",
       countLabel: `${offList.length + leaveList.length} Staff`,
       targetView: "roster",
       employees: [
@@ -2926,7 +2926,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("cardPendingLeaves", {
       title: "Pending Leave Requests Queue",
       subtitle: "Awaiting administrator review and decision",
-      icon: "📋",
+      icon: "ðŸ“‹",
       countLabel: `${pendingLeaves.length} Pending`,
       targetView: "leaves",
       employees: pendingLeaves.map(l => ({ name: l.employeeName, code: l.employeeCode, tag: `${formatDate(l.startDate)} - ${formatDate(l.endDate)}`, extra: l.reason })),
@@ -2937,7 +2937,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("shiftCardMorning", {
       title: "Morning Shift Staffing",
       subtitle: getShiftTimingDisplay('MORNING'),
-      icon: "🌅",
+      icon: "ðŸŒ…",
       countLabel: `${morningList.length} / 1 Staff`,
       targetView: "roster",
       employees: morningList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.gender })),
@@ -2948,7 +2948,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("shiftCardGeneral", {
       title: "General Shift Staffing",
       subtitle: getShiftTimingDisplay('GENERAL'),
-      icon: "☀️",
+      icon: "â˜€ï¸",
       countLabel: `${generalList.length} / 1 Staff`,
       targetView: "roster",
       employees: generalList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.gender })),
@@ -2959,7 +2959,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("shiftCardEvening", {
       title: "Evening Shift Staffing",
       subtitle: getShiftTimingDisplay('EVENING'),
-      icon: "🌇",
+      icon: "ðŸŒ‡",
       countLabel: `${eveningList.length} / 1 Staff`,
       targetView: "roster",
       employees: eveningList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.gender })),
@@ -2970,7 +2970,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("shiftCardNight", {
       title: "Night Shift Staffing",
       subtitle: getShiftTimingDisplay('NIGHT'),
-      icon: "🌙",
+      icon: "ðŸŒ™",
       countLabel: `${nightList.length} / 1 Staff (Exact)`,
       targetView: "roster",
       employees: nightList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.gender })),
@@ -2981,7 +2981,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("shiftCardOff", {
       title: "Weekly OFF Personnel",
       subtitle: "Scheduled Rest Day",
-      icon: "🛌",
+      icon: "ðŸ›Œ",
       countLabel: `${offList.length} Staff`,
       targetView: "roster",
       employees: offList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.gender })),
@@ -2992,7 +2992,7 @@ async function renderDashboardView() {
     attachDashboardInteractivity("shiftCardLeave", {
       title: "Personnel On Approved Leave",
       subtitle: "Authorized Absence",
-      icon: "🏖️",
+      icon: "ðŸ–ï¸",
       countLabel: `${leaveList.length} Staff`,
       targetView: "leaves",
       employees: leaveList.map(a => ({ name: a.employeeName, code: a.employeeCode, tag: a.gender })),
@@ -3004,7 +3004,7 @@ async function renderDashboardView() {
       attachDashboardInteractivity("dashCycleBanner", {
         title: "Active 7-Day Roster Cycle",
         subtitle: `${formatDate(activeCycle.startDate)} to ${formatDate(activeCycle.endDate)}`,
-        icon: "📅",
+        icon: "ðŸ“…",
         countLabel: `${activeCycle.assignments?.length || 0} Total Duties`,
         targetView: "roster",
         employees: activeCycle.assignments ? activeCycle.assignments.slice(0, 10).map(a => ({ name: a.employeeName, code: `${formatDate(a.rosterDate)} &bull; ${a.shiftType}`, tag: a.shiftType })) : [],
@@ -3043,7 +3043,7 @@ function showFloatingPopover(anchorEl, config) {
   const tooltip = dom.floatingTooltip;
   if (!tooltip) return;
 
-  document.getElementById("popoverIcon").textContent = config.icon || "📊";
+  document.getElementById("popoverIcon").textContent = config.icon || "ðŸ“Š";
   document.getElementById("popoverTitle").textContent = config.title;
   document.getElementById("popoverSubtitle").textContent = config.subtitle;
   document.getElementById("popoverCount").textContent = config.countLabel;
@@ -3097,7 +3097,7 @@ function hideFloatingPopover() {
 
 // Open Detailed Dashboard Inspection Modal (For Clicks)
 function openDashboardDetailModal(config) {
-  document.getElementById("dashDetailIcon").textContent = config.icon || "📊";
+  document.getElementById("dashDetailIcon").textContent = config.icon || "ðŸ“Š";
   document.getElementById("dashDetailTitle").textContent = config.title;
   document.getElementById("dashDetailSubtitle").textContent = config.subtitle;
   document.getElementById("dashDetailCountBadge").textContent = config.countLabel;
@@ -3171,7 +3171,7 @@ async function renderEmployeesView() {
         <div class="card admin-pending-pcr-card" style="margin-bottom:14px; border-left:4px solid var(--warning, #f59e0b);">
           <div class="card-header" style="padding:10px 16px; cursor:pointer;" onclick="const el = document.getElementById('adminPcrTableWrapper'); if (el) el.classList.toggle('hidden');">
             <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:1.1rem;">📝</span>
+              <span style="font-size:1.1rem;">ðŸ“</span>
               <div>
                 <h4 style="margin:0; font-size:0.95rem; font-weight:700;">Pending Profile Change Requests (${pendingPcrList.length})</h4>
                 <span style="font-size:0.74rem; color:var(--text-muted);">Staff requesting modifications to verified workforce master data</span>
@@ -3219,10 +3219,10 @@ async function renderEmployeesView() {
             ${isAdmin ? `
               <div class="emp-sync-actions" style="display:flex; gap:6px;">
                 <button class="btn btn-secondary btn-sm" id="syncCsvBtn" title="Sync database with master employee.csv">
-                  <span>🔄 Sync CSV</span>
+                  <span>ðŸ”„ Sync CSV</span>
                 </button>
                 <button class="btn btn-secondary btn-sm" id="exportMasterCsvBtn" title="Export canonical employee.csv from database">
-                  <span>📥 Export CSV</span>
+                  <span>ðŸ“¥ Export CSV</span>
                 </button>
               </div>
             ` : ''}
@@ -3262,7 +3262,7 @@ async function renderEmployeesView() {
       document.getElementById("syncCsvBtn").addEventListener("click", async () => {
         try {
           const res = await apiRequest("/api/admin/employees/sync/import?applyServerFile=true", { method: "POST" });
-          toast(`✓ Master Data Synced: ${res.recordsInserted} inserted, ${res.recordsUpdated} updated, ${res.recordsPreserved} preserved`, "success");
+          toast(`âœ“ Master Data Synced: ${res.recordsInserted} inserted, ${res.recordsUpdated} updated, ${res.recordsPreserved} preserved`, "success");
           await renderEmployeesView();
         } catch (e) {
           toast(`Sync failed: ${e.message}`, "error");
@@ -3373,7 +3373,7 @@ function formatShiftName(shift) {
     return s.split(",")
       .map(part => formatShiftName(part.trim()))
       .filter(Boolean)
-      .join(" → ");
+      .join(" â†’ ");
   }
   const upper = s.toUpperCase();
   if (upper === "MORNING") return "Morning";
@@ -3442,7 +3442,7 @@ function initAdminShiftPrefModal() {
 
 function renderEmployeeTableHTML(list) {
   if (!list.length) {
-    return `<div class="empty-state-box"><div class="empty-state-icon">👥</div><h3>No employees found</h3><p>Try adjusting your search query or filters.</p></div>`;
+    return `<div class="empty-state-box"><div class="empty-state-icon">ðŸ‘¥</div><h3>No employees found</h3><p>Try adjusting your search query or filters.</p></div>`;
   }
 
   return `
@@ -3476,7 +3476,7 @@ function renderEmployeeTableHTML(list) {
               <span style="font-size:0.83rem; color:var(--text-muted);">${escapeHTML(emp.email)}</span>
             </td>
             <td>
-              <span style="font-size:0.83rem; color:var(--text-muted);">${emp.contactNumber ? escapeHTML(emp.contactNumber) : '<span style="color:var(--text-subtle);">—</span>'}</span>
+              <span style="font-size:0.83rem; color:var(--text-muted);">${emp.contactNumber ? escapeHTML(emp.contactNumber) : '<span style="color:var(--text-subtle);">â€”</span>'}</span>
             </td>
             <td>
               ${emp.shiftPreference ? `
@@ -3488,7 +3488,7 @@ function renderEmployeeTableHTML(list) {
               `}
             </td>
             <td>
-              <span style="font-size:0.83rem; color:var(--text-muted);">${emp.joiningDate ? escapeHTML(formatDate(emp.joiningDate)) : '<span style="color:var(--text-subtle);">—</span>'}</span>
+              <span style="font-size:0.83rem; color:var(--text-muted);">${emp.joiningDate ? escapeHTML(formatDate(emp.joiningDate)) : '<span style="color:var(--text-subtle);">â€”</span>'}</span>
             </td>
             <td>
               <span class="status-pill ${emp.active ? 'active' : 'inactive'}">
@@ -3651,7 +3651,7 @@ async function renderRosterView() {
       container.innerHTML = `
         <div class="card">
           <div class="empty-state-box">
-            <div class="empty-state-icon">📅</div>
+            <div class="empty-state-icon">ðŸ“…</div>
             <h3>No Roster Cycles Generated</h3>
             <p>Generate your first 7-day schedule to start assigning shifts.</p>
             <button class="btn btn-primary" style="margin-top:16px;" id="rosterEmptyGenBtn">
@@ -3695,70 +3695,70 @@ async function renderRosterView() {
             </span>
 
             <span class="roster-lifecycle-badge badge-${(currentCycle.source === 'AUTOMATIC' || currentCycle.generationMode === 'AUTOMATIC') ? 'automatic' : 'manual'}">
-              ${(currentCycle.source === 'AUTOMATIC' || currentCycle.generationMode === 'AUTOMATIC') ? '⚡ AUTOMATIC' : '👤 MANUAL'}
+              ${(currentCycle.source === 'AUTOMATIC' || currentCycle.generationMode === 'AUTOMATIC') ? 'âš¡ AUTOMATIC' : 'ðŸ‘¤ MANUAL'}
             </span>
 
             <span class="roster-lifecycle-badge badge-${status.toLowerCase()}">
-              ${isLocked ? '🔒 ' : isPublished ? '📢 ' : '⚙️ '}${status}
+              ${isLocked ? 'ðŸ”’ ' : isPublished ? 'ðŸ“¢ ' : 'âš™ï¸ '}${status}
             </span>
 
             <span class="roster-lifecycle-badge" style="background:#e0e7ff; color:#3730a3; border:1px solid #c7d2fe; font-weight:700;" title="Configured Working Days per Employee for this Cycle">
-              💼 ${currentCycle.workingDays || 6} Working Days
+              ðŸ’¼ ${currentCycle.workingDays || 6} Working Days
             </span>
 
           </div>
 
           <div class="filter-group" style="flex-wrap:wrap; gap:8px;">
             <button class="btn btn-secondary btn-sm" id="rosterHealthBtn" title="Inspect Roster Conflicts & Health">
-              🩺 Roster Health
+              ðŸ©º Roster Health
             </button>
 
             ${!isLocked && !isPublished ? `
               <button class="btn btn-primary btn-sm" id="rosterValidateFinalizeBtn" title="Validate all business rules and finalize roster" style="font-weight:700; background: #059669; border-color: #047857;">
-                ✅ Validate & Finalize
+                âœ… Validate & Finalize
               </button>
               <button class="btn btn-secondary btn-sm" id="rosterPublishBtn" title="Publish Roster to Staff">
-                📢 Publish Roster
+                ðŸ“¢ Publish Roster
               </button>
             ` : ''}
 
             ${isPublished ? `
               <button class="btn btn-secondary btn-sm" id="rosterLockBtn" title="Lock Roster to prevent changes" style="border-color:#f59e0b; color:#b45309;">
-                🔒 Lock Roster
+                ðŸ”’ Lock Roster
               </button>
             ` : ''}
 
             ${isLocked ? `
               <button class="btn btn-warning btn-sm" id="rosterUnlockBtn" title="Unlock Roster with reason">
-                🔓 Unlock Roster
+                ðŸ”“ Unlock Roster
               </button>
             ` : ''}
 
             <button class="btn btn-secondary btn-sm" id="rosterExportExcelBtn" title="Export to Excel (.xlsx)">
-              📥 Export Excel
+              ðŸ“¥ Export Excel
             </button>
             <button class="btn btn-secondary btn-sm" id="rosterExportImageBtn" title="Export to Image (.png)">
-              🖼️ Export Image
+              ðŸ–¼ï¸ Export Image
             </button>
             <button class="btn btn-secondary btn-sm" id="rosterEmailBtn" title="Email Schedule to All Employees">
-              ✉️ Email Roster
+              âœ‰ï¸ Email Roster
             </button>
             <button class="btn btn-secondary btn-sm" id="rosterRetryEmailBtn" title="Retry Failed Email Deliveries">
-              🔄 Retry Email
+              ðŸ”„ Retry Email
             </button>
 
             ${(currentCycle.deletable || status === 'DRAFT' || status === 'GENERATED') && !isLocked && !isPublished ? `
               <button class="btn btn-secondary btn-sm" id="rosterDeleteCycleBtn" title="Discard/Delete Un-Published Roster Cycle" style="border-color:#ef4444; color:#dc2626;">
-                🗑️ ${status === 'DRAFT' ? 'Discard Draft' : 'Delete'}
+                ðŸ—‘ï¸ ${status === 'DRAFT' ? 'Discard Draft' : 'Delete'}
               </button>
             ` : ''}
 
             ${!isLocked ? `
               <button class="btn btn-secondary btn-sm" id="openSwapModalBtn">
-                🔄 Swap Shifts
+                ðŸ”„ Swap Shifts
               </button>
               <button class="btn btn-primary btn-sm" id="rosterGenModalBtn">
-                ⚡ Generate Roster
+                âš¡ Generate Roster
               </button>
             ` : ''}
           </div>
@@ -3768,11 +3768,11 @@ async function renderRosterView() {
         ${isLocked ? `
           <div class="locked-alert-banner">
             <div class="locked-banner-text">
-              <strong>🔒 Roster Cycle #${currentCycle.id} is Locked</strong>
+              <strong>ðŸ”’ Roster Cycle #${currentCycle.id} is Locked</strong>
               <p>Direct shift edits, overrides, and swaps are disabled to protect published operational commitments. Unlock with an administrative reason to make modifications.</p>
             </div>
             <button class="btn btn-warning btn-sm" id="rosterUnlockBannerBtn" style="background:#d97706; color:#fff;">
-              🔓 Unlock Roster
+              ðŸ”“ Unlock Roster
             </button>
           </div>
         ` : ''}
@@ -3808,10 +3808,10 @@ async function renderRosterView() {
             <span style="font-size:0.78rem; font-weight:700; color:var(--text-muted);">View:</span>
             <div class="btn-group" role="group" aria-label="Admin Roster View Mode">
               <button class="btn btn-sm ${state.rosterViewMode === 'table' ? 'btn-primary' : 'btn-secondary'}" id="toggleTableViewBtn" title="List View">
-                📋 List
+                ðŸ“‹ List
               </button>
               <button class="btn btn-sm ${state.rosterViewMode === 'matrix' ? 'btn-primary' : 'btn-secondary'}" id="toggleMatrixViewBtn" title="Calendar View">
-                📅 Calendar
+                ðŸ“… Calendar
               </button>
             </div>
           </div>
@@ -3952,13 +3952,13 @@ async function renderRosterView() {
           : `Are you sure you want to delete roster cycle #${currentCycle.id} (${formatDate(currentCycle.startDate)} to ${formatDate(currentCycle.endDate)})? This action will remove un-published shift assignments safely.`;
         if (confirm(confirmMsg)) {
           try {
-            showToast(isDraftCycle ? "Discarding draft roster..." : "Deleting roster cycle...", "info");
+            toast(isDraftCycle ? "Discarding draft roster..." : "Deleting roster cycle...", "info");
             await apiRequest(`/api/rosters/cycle/${currentCycle.id}`, { method: "DELETE" });
-            showToast(isDraftCycle ? "Draft discarded successfully" : "Roster cycle deleted successfully", "success");
+            toast(isDraftCycle ? "Draft discarded successfully" : "Roster cycle deleted successfully", "success");
             state.selectedCycleId = null;
             await renderRosterView();
           } catch (err) {
-            showToast("Failed to delete roster cycle: " + (err.message || err), "error");
+            toast("Failed to delete roster cycle: " + (err.message || err), "error");
           }
         }
       });
@@ -4015,12 +4015,12 @@ function renderValidationStatusPanel(cycle) {
     <div class="roster-validation-panel ${panelClass} ${isCollapsed ? 'is-collapsed' : ''}" id="rosterValidationPanel">
       <div class="val-panel-header">
         <div class="val-panel-title-group">
-          <h3>📋 Roster Draft — Validation Status</h3>
+          <h3>ðŸ“‹ Roster Draft â€” Validation Status</h3>
           ${critCount > 0 
-            ? `<span class="val-badge val-badge-error">⚠️ ${critCount} Mandatory Issue${critCount > 1 ? 's' : ''} Found • NEEDS MANUAL CORRECTION</span>`
+            ? `<span class="val-badge val-badge-error">âš ï¸ ${critCount} Mandatory Issue${critCount > 1 ? 's' : ''} Found â€¢ NEEDS MANUAL CORRECTION</span>`
             : (warnCount > 0 
-              ? `<span class="val-badge val-badge-warning">⚠️ 0 Errors, ${warnCount} Warning${warnCount > 1 ? 's' : ''} • READY TO FINALIZE</span>`
-              : `<span class="val-badge val-badge-passed">✓ All Mandatory Rules Passed (0 Issues) • READY TO FINALIZE</span>`)}
+              ? `<span class="val-badge val-badge-warning">âš ï¸ 0 Errors, ${warnCount} Warning${warnCount > 1 ? 's' : ''} â€¢ READY TO FINALIZE</span>`
+              : `<span class="val-badge val-badge-passed">âœ“ All Mandatory Rules Passed (0 Issues) â€¢ READY TO FINALIZE</span>`)}
         </div>
         <div class="val-metrics-summary">
           <span>Health Score: <strong>${cycle.healthScore || 100}%</strong></span>
@@ -4033,7 +4033,7 @@ function renderValidationStatusPanel(cycle) {
                 aria-expanded="${!isCollapsed}"
                 aria-controls="valPanelContent"
                 title="${isCollapsed ? 'Expand Validation Panel' : 'Collapse Validation Panel'}">
-          ${isCollapsed ? '➕ Expand Details' : '➖ Collapse Details'}
+          ${isCollapsed ? 'âž• Expand Details' : 'âž– Collapse Details'}
         </button>
       </div>
 
@@ -4058,7 +4058,7 @@ function renderValidationStatusPanel(cycle) {
                 const isCrit = c.severity === 'CRITICAL';
                 const sevClass = isCrit ? 'val-badge-error' : (c.severity === 'WARNING' || c.severity === 'HIGH' ? 'val-badge-warning' : 'val-badge-info');
                 const sevLabel = isCrit ? 'ERROR' : (c.severity === 'WARNING' || c.severity === 'HIGH' ? 'WARNING' : 'INFO');
-                const dateLabel = c.date ? formatDate(c.date) : '— (Cycle)';
+                const dateLabel = c.date ? formatDate(c.date) : 'â€” (Cycle)';
                 const empLabel = c.employeeName || 'Staff';
                 return `
                   <tr class="val-issue-row ${isCrit ? 'row-error' : 'row-warning'}" 
@@ -4069,15 +4069,15 @@ function renderValidationStatusPanel(cycle) {
                     <td><span class="val-badge ${sevClass}">${sevLabel}</span></td>
                     <td><strong>${escapeHTML(empLabel)}</strong></td>
                     <td><code>${dateLabel}</code></td>
-                    <td>${escapeHTML(c.currentValue || '—')}</td>
-                    <td><span style="color:var(--text-muted);">${escapeHTML(c.expectedValue || '—')}</span></td>
+                    <td>${escapeHTML(c.currentValue || 'â€”')}</td>
+                    <td><span style="color:var(--text-muted);">${escapeHTML(c.expectedValue || 'â€”')}</span></td>
                     <td>${escapeHTML(c.reason)}</td>
                     <td style="text-align: right;">
                       <button type="button" class="btn btn-secondary btn-sm" style="font-size:0.72rem; padding:3px 8px;"
                               data-action="focus-val-issue"
                               data-emp-id="${c.employeeId || ''}"
                               data-date="${c.date || ''}">
-                        ✏️ Edit
+                        âœï¸ Edit
                       </button>
                     </td>
                   </tr>
@@ -4089,10 +4089,10 @@ function renderValidationStatusPanel(cycle) {
       ` : `
         <div style="padding: 12px 18px; font-size: 0.84rem; color: #065f46; background: #f0fdf4; display: flex; align-items: center; justify-content: space-between;">
           <div>
-            <strong>✓ All mandatory business rules are satisfied!</strong> Minimum staffing, 12-hour rest intervals, night shifts, and working day limits are fully compliant.
+            <strong>âœ“ All mandatory business rules are satisfied!</strong> Minimum staffing, 12-hour rest intervals, night shifts, and working day limits are fully compliant.
           </div>
           <button class="btn btn-primary btn-sm" id="valPanelFinalizeBtn" style="background:#059669; border-color:#047857; font-weight:700;">
-            ✅ Validate & Finalize
+            âœ… Validate & Finalize
           </button>
         </div>
       `}
@@ -4120,7 +4120,7 @@ window.toggleValidationPanelCollapse = function(btn) {
   document.querySelectorAll(".val-panel-toggle-btn").forEach(toggleBtn => {
     toggleBtn.setAttribute("aria-expanded", String(!nextCollapsed));
     toggleBtn.setAttribute("title", nextCollapsed ? "Expand Validation Panel" : "Collapse Validation Panel");
-    toggleBtn.innerHTML = nextCollapsed ? "➕ Expand Details" : "➖ Collapse Details";
+    toggleBtn.innerHTML = nextCollapsed ? "âž• Expand Details" : "âž– Collapse Details";
   });
 
   // Toggle content display
@@ -4172,7 +4172,7 @@ function focusValidationIssue(empId, dateStr, openModalDirectly = false) {
 // BATCH 91: Validate & Finalize Workflow
 async function handleValidateAndFinalize(cycleId) {
   try {
-    showToast("Validating draft roster constraints...", "info");
+    toast("Validating draft roster constraints...", "info");
     const val = await apiRequest(`/api/rosters/cycle/${cycleId}/validate`);
     
     const modal = document.getElementById("finalizeRosterModal");
@@ -4182,13 +4182,13 @@ async function handleValidateAndFinalize(cycleId) {
     const listEl = document.getElementById("finalizeIssuesList");
     const footerEl = document.getElementById("finalizeModalFooter");
 
-    if (titleEl) titleEl.textContent = `Validate & Finalize — Cycle #${cycleId}`;
+    if (titleEl) titleEl.textContent = `Validate & Finalize â€” Cycle #${cycleId}`;
 
     if (val.criticalConflicts > 0) {
       if (bannerEl) {
         bannerEl.className = "finalize-status-banner blocked";
         bannerEl.innerHTML = `
-          <h3>⛔ Cannot Finalize Roster</h3>
+          <h3>â›” Cannot Finalize Roster</h3>
           <p><strong>${val.criticalConflicts} mandatory issue(s) still need correction</strong> before this roster can become official.</p>
         `;
       }
@@ -4211,9 +4211,9 @@ async function handleValidateAndFinalize(cycleId) {
               ${critConflicts.map(c => `
                 <tr class="val-issue-row row-error">
                   <td><strong>${escapeHTML(c.employeeName || 'Staff')}</strong></td>
-                  <td><code>${c.date ? formatDate(c.date) : '—'}</code></td>
-                  <td>${escapeHTML(c.currentValue || '—')}</td>
-                  <td>${escapeHTML(c.expectedValue || '—')}</td>
+                  <td><code>${c.date ? formatDate(c.date) : 'â€”'}</code></td>
+                  <td>${escapeHTML(c.currentValue || 'â€”')}</td>
+                  <td>${escapeHTML(c.expectedValue || 'â€”')}</td>
                   <td>${escapeHTML(c.reason)}</td>
                 </tr>
               `).join("")}
@@ -4225,7 +4225,7 @@ async function handleValidateAndFinalize(cycleId) {
       if (footerEl) {
         footerEl.innerHTML = `
           <button type="button" class="btn btn-primary" id="finalizeBackToDraftBtn">
-            ✏️ Back to Edit Draft
+            âœï¸ Back to Edit Draft
           </button>
         `;
       }
@@ -4245,7 +4245,7 @@ async function handleValidateAndFinalize(cycleId) {
       if (bannerEl) {
         bannerEl.className = "finalize-status-banner passed";
         bannerEl.innerHTML = `
-          <h3>✅ Validation Passed</h3>
+          <h3>âœ… Validation Passed</h3>
           <p>All mandatory scheduling and workforce constraints are satisfied. You may now finalize this roster to make it official and notify all assigned staff.</p>
         `;
       }
@@ -4256,14 +4256,14 @@ async function handleValidateAndFinalize(cycleId) {
         if (listEl) {
           listEl.innerHTML = `
             <div style="font-size:0.78rem; color:#b45309; margin-bottom:6px;">
-              ⚠️ Note: ${val.warnings} soft preference/continuity warning(s) are present, but they do not block finalization:
+              âš ï¸ Note: ${val.warnings} soft preference/continuity warning(s) are present, but they do not block finalization:
             </div>
             <table class="val-issue-table">
               <tbody>
                 ${warnConflicts.map(c => `
                   <tr class="val-issue-row row-warning">
                     <td><strong>${escapeHTML(c.employeeName || 'Staff')}</strong></td>
-                    <td><code>${c.date ? formatDate(c.date) : '—'}</code></td>
+                    <td><code>${c.date ? formatDate(c.date) : 'â€”'}</code></td>
                     <td>${escapeHTML(c.reason)}</td>
                   </tr>
                 `).join("")}
@@ -4280,7 +4280,7 @@ async function handleValidateAndFinalize(cycleId) {
         footerEl.innerHTML = `
           <button type="button" class="btn btn-ghost" data-close-modal="finalizeRosterModal">Keep as Draft</button>
           <button type="button" class="btn btn-primary" id="confirmFinalizeActionBtn" style="background:#059669; border-color:#047857; font-weight:700;">
-            🚀 Finalize & Publish Roster
+            ðŸš€ Finalize & Publish Roster
           </button>
         `;
       }
@@ -4293,10 +4293,10 @@ async function handleValidateAndFinalize(cycleId) {
             confirmBtn.textContent = "Finalizing...";
             await apiRequest(`/api/rosters/cycle/${cycleId}/finalize`, { method: "POST" });
             closeModal("finalizeRosterModal");
-            showToast("Roster finalized and published successfully!", "success");
+            toast("Roster finalized and published successfully!", "success");
             await renderRosterView();
           } catch (err) {
-            showToast("Finalization failed: " + (err.message || err), "error");
+            toast("Finalization failed: " + (err.message || err), "error");
           }
         });
       }
@@ -4304,7 +4304,7 @@ async function handleValidateAndFinalize(cycleId) {
       openModal("finalizeRosterModal");
     }
   } catch (err) {
-    showToast("Validation check failed: " + (err.message || err), "error");
+    toast("Validation check failed: " + (err.message || err), "error");
   }
 }
 
@@ -4369,8 +4369,8 @@ function renderRosterMatrixHTML(cycle) {
             <td class="emp-col-cell">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
                 <strong>${emp.name}</strong>
-                ${hasCritConflict ? `<span class="val-badge val-badge-error" style="font-size:0.62rem; padding:1px 5px;" title="${escapeHTML(empConflicts[0].reason)}">⚠️ ERROR</span>`
-                  : (hasWarnConflict ? `<span class="val-badge val-badge-warning" style="font-size:0.62rem; padding:1px 5px;" title="${escapeHTML(empConflicts[0].reason)}">⚠️ WARN</span>` : '')}
+                ${hasCritConflict ? `<span class="val-badge val-badge-error" style="font-size:0.62rem; padding:1px 5px;" title="${escapeHTML(empConflicts[0].reason)}">âš ï¸ ERROR</span>`
+                  : (hasWarnConflict ? `<span class="val-badge val-badge-warning" style="font-size:0.62rem; padding:1px 5px;" title="${escapeHTML(empConflicts[0].reason)}">âš ï¸ WARN</span>` : '')}
               </div>
               <span style="display:block; font-size:0.74rem; color:var(--text-muted);">
                 <code>${emp.code}</code> &bull; ${emp.gender}
@@ -4381,7 +4381,7 @@ function renderRosterMatrixHTML(cycle) {
               if (!assign) return `<td id="rosterCell_${emp.id}_${dateStr}">-</td>`;
 
               const cellConflict = empConflicts.find(c => c.date === dateStr);
-              const cellConflictBadge = cellConflict ? `<span style="position:absolute; top:2px; right:4px; font-size:0.75rem;" title="${escapeHTML(cellConflict.reason)}">⚠️</span>` : '';
+              const cellConflictBadge = cellConflict ? `<span style="position:absolute; top:2px; right:4px; font-size:0.75rem;" title="${escapeHTML(cellConflict.reason)}">âš ï¸</span>` : '';
 
               if (state.rosterShiftFilter !== "ALL" && assign.shiftType !== state.rosterShiftFilter) {
                 return `<td id="rosterCell_${emp.id}_${dateStr}" class="matrix-shift-cell roster-matrix-cell" data-emp-id="${emp.id}" data-date="${dateStr}" style="opacity:0.3; position:relative;">${renderCellChip(assign)}${cellConflictBadge}</td>`;
@@ -4572,17 +4572,17 @@ async function renderShiftsView() {
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div>
               <div style="font-weight:800; font-size:0.95rem; color:var(--text-color); display:flex; align-items:center; gap:6px;">
-                <span>🛡️</span> Mandatory Staffing Capacity Engine Floor (Client Configuration)
+                <span>ðŸ›¡ï¸</span> Mandatory Staffing Capacity Engine Floor (Client Configuration)
               </div>
               <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
                 Roster generator strictly validates and enforces these operational minima across candidates prior to publishing.
               </div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <span class="badge morning" style="font-weight:700; padding:4px 8px;">🌅 Mon-Fri Morning: ≥ 2</span>
-              <span class="badge morning" style="font-weight:700; padding:4px 8px;">🌅 Sat-Sun Morning: ≥ 1</span>
-              <span class="badge evening" style="font-weight:700; padding:4px 8px;">🌇 Evening: ≥ 1</span>
-              <span class="badge night" style="font-weight:700; padding:4px 8px;">🌙 Night: 1</span>
+              <span class="badge morning" style="font-weight:700; padding:4px 8px;">ðŸŒ… Mon-Fri Morning: â‰¥ 2</span>
+              <span class="badge morning" style="font-weight:700; padding:4px 8px;">ðŸŒ… Sat-Sun Morning: â‰¥ 1</span>
+              <span class="badge evening" style="font-weight:700; padding:4px 8px;">ðŸŒ‡ Evening: â‰¥ 1</span>
+              <span class="badge night" style="font-weight:700; padding:4px 8px;">ðŸŒ™ Night: 1</span>
             </div>
           </div>
         </div>
@@ -4621,10 +4621,10 @@ async function renderShiftsView() {
                       ${s.shiftType}
                     </span>
                     <span class="shift-timing-pill">
-                      🕒 ${timingFormatted}
+                      ðŸ•’ ${timingFormatted}
                     </span>
                     <span style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">
-                      ${s.overnight ? '🌙 Overnight shift (ends next day)' : '☀️ Standard daytime shift'}
+                      ${s.overnight ? 'ðŸŒ™ Overnight shift (ends next day)' : 'â˜€ï¸ Standard daytime shift'}
                     </span>
                   </div>
                   <span class="status-pill ${statusClass}" style="font-size:0.70rem; white-space:nowrap;">${statusText}</span>
@@ -4772,7 +4772,7 @@ async function renderLeavesView() {
         <div class="card" style="margin-bottom:20px; border-left:4px solid #7c3aed;">
           <div class="card-header">
             <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:1.1rem;">✏️</span>
+              <span style="font-size:1.1rem;">âœï¸</span>
               <div>
                 <h3 style="color:#6d28d9;">Leave Modification Requests (${modRequests.length})</h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Employees requesting changes to their existing approved leave dates</span>
@@ -4842,7 +4842,7 @@ async function renderLeavesView() {
         <div class="card" style="margin-bottom:20px; border-left:4px solid var(--danger);">
           <div class="card-header">
             <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:1.1rem;">🚫</span>
+              <span style="font-size:1.1rem;">ðŸš«</span>
               <div>
                 <h3 style="color:var(--danger);">Leave Cancellation Requests (${cancelRequests.length})</h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Employees requesting cancellation of approved leave</span>
@@ -4944,7 +4944,7 @@ async function renderLeavesView() {
 
 function renderNewLeaveTableHTML(list) {
   if (!list.length) {
-    return `<div class="empty-state-box"><div class="empty-state-icon">✅</div><h3>No Pending New Applications</h3><p>All submitted leave applications have been processed.</p></div>`;
+    return `<div class="empty-state-box"><div class="empty-state-icon">âœ…</div><h3>No Pending New Applications</h3><p>All submitted leave applications have been processed.</p></div>`;
   }
 
   return `
@@ -4964,8 +4964,8 @@ function renderNewLeaveTableHTML(list) {
         ${list.map(l => {
           const isHolidayOff = l.requestType === "HOLIDAY_OFF" || (l.reason && l.reason.toLowerCase().includes("holiday"));
           const typeBadge = isHolidayOff
-            ? `<div style="margin-top:4px;"><span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.72rem; padding:2px 8px; border:1px solid #c7d2fe;">🏖️ Custom Off / Holiday</span></div>`
-            : `<div style="margin-top:4px;"><span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; font-size:0.72rem; padding:2px 8px;">🗓️ Standard Leave</span></div>`;
+            ? `<div style="margin-top:4px;"><span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.72rem; padding:2px 8px; border:1px solid #c7d2fe;">ðŸ–ï¸ Custom Off / Holiday</span></div>`
+            : `<div style="margin-top:4px;"><span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; font-size:0.72rem; padding:2px 8px;">ðŸ—“ï¸ Standard Leave</span></div>`;
 
           return `
           <tr>
@@ -5021,7 +5021,7 @@ async function renderHistoryView() {
             <span style="font-size:0.78rem; color:var(--text-muted);">Manage previous and current roster cycles. You can view assignments or delete cycles permanently.</span>
           </div>
           <button class="btn btn-primary btn-sm" id="historyGenRosterBtn">
-            ⚡ Generate New Cycle
+            âš¡ Generate New Cycle
           </button>
         </div>
         <div class="table-wrap">
@@ -5105,7 +5105,7 @@ async function renderHistoryView() {
 
 function renderHistoryTableHTML(list) {
   if (!list.length) {
-    return `<div class="empty-state-box"><div class="empty-state-icon">📅</div><h3>No Cycles Found</h3><p>No weekly rosters have been generated yet.</p></div>`;
+    return `<div class="empty-state-box"><div class="empty-state-icon">ðŸ“…</div><h3>No Cycles Found</h3><p>No weekly rosters have been generated yet.</p></div>`;
   }
 
   return `
@@ -5132,7 +5132,7 @@ function renderHistoryTableHTML(list) {
             <td><strong>${formatDate(c.startDate)}</strong> &rarr; <strong>${formatDate(c.endDate)}</strong></td>
             <td>
               <span class="roster-lifecycle-badge badge-${status.toLowerCase()}">
-                ${isLocked ? '🔒 ' : status === 'PUBLISHED' ? '📢 ' : '⚙️ '}${status}
+                ${isLocked ? 'ðŸ”’ ' : status === 'PUBLISHED' ? 'ðŸ“¢ ' : 'âš™ï¸ '}${status}
               </span>
             </td>
             <td>
@@ -5155,32 +5155,32 @@ function renderHistoryTableHTML(list) {
                   View
                 </button>
                 <button class="btn btn-secondary btn-sm" data-action="health-cycle" data-id="${c.id}" title="View Health & Conflict Center">
-                  🩺 Health
+                  ðŸ©º Health
                 </button>
                 ${isLocked ? `
                   <button class="btn btn-warning btn-sm" data-action="unlock-cycle" data-id="${c.id}" title="Unlock this locked cycle">
-                    🔓 Unlock
+                    ðŸ”“ Unlock
                   </button>
                 ` : ''}
                 <button class="btn btn-secondary btn-sm" data-action="export-excel" data-id="${c.id}" title="Download Excel (.xlsx)">
-                  📥 Excel
+                  ðŸ“¥ Excel
                 </button>
                 <button class="btn btn-secondary btn-sm" data-action="export-image" data-id="${c.id}" title="Download Image (.png)">
-                  🖼️ Image
+                  ðŸ–¼ï¸ Image
                 </button>
                 <button class="btn btn-secondary btn-sm" data-action="email-roster" data-id="${c.id}" title="Email roster to all staff">
-                  ✉️ Email
+                  âœ‰ï¸ Email
                 </button>
                 <button class="btn btn-secondary btn-sm" data-action="retry-email" data-id="${c.id}" title="Retry failed emails">
-                  🔄 Retry
+                  ðŸ”„ Retry
                 </button>
                 ${!isLocked ? `
                   <button class="btn btn-sm btn-delete-cycle" data-action="delete-cycle" data-id="${c.id}" title="Permanently delete this cycle">
-                    🗑️
+                    ðŸ—‘ï¸
                   </button>
                 ` : `
                   <button class="btn btn-sm btn-delete-cycle" disabled style="opacity:0.4; cursor:not-allowed;" title="Locked cycle cannot be deleted">
-                    🔒
+                    ðŸ”’
                   </button>
                 `}
               </div>
@@ -5272,17 +5272,17 @@ function validateDutyResponse(data) {
 function formatDutyContextSummary(item) {
   if (!item || !item.status) return "Standby";
   const day = item.dayOfWeek || "";
-  if (item.status === "EMPLOYEE_HOLIDAY") return `${day} — 🏖️ Custom Off / Holiday`;
-  if (item.status === "LEAVE") return `${day} — 🏖️ On Leave`;
-  if (item.status === "OFF") return `${day} — 🛋️ Weekly Off`;
+  if (item.status === "EMPLOYEE_HOLIDAY") return `${day} â€” ðŸ–ï¸ Custom Off / Holiday`;
+  if (item.status === "LEAVE") return `${day} â€” ðŸ–ï¸ On Leave`;
+  if (item.status === "OFF") return `${day} â€” ðŸ›‹ï¸ Weekly Off`;
   if (item.status === "WORKING") {
     const sType = item.shiftType || item.shiftName || "Duty";
     const start = item.startTime ? item.startTime.substring(0, 5) : "";
     const end = item.endTime ? item.endTime.substring(0, 5) : "";
-    const time = (start && end) ? ` (${start}–${end})` : "";
-    return `${day} — 💼 ${sType}${time}`;
+    const time = (start && end) ? ` (${start}â€“${end})` : "";
+    return `${day} â€” ðŸ’¼ ${sType}${time}`;
   }
-  return `${day} — Standby`;
+  return `${day} â€” Standby`;
 }
 
 async function renderEmployeeWorkspaceView(forceFullReload = false) {
@@ -5293,7 +5293,7 @@ async function renderEmployeeWorkspaceView(forceFullReload = false) {
     container.innerHTML = `
       <div class="card">
         <div class="empty-state-box">
-          <div class="empty-state-icon">👤</div>
+          <div class="empty-state-icon">ðŸ‘¤</div>
           <h3>Admin Account</h3>
           <p>You are logged in as an administrator without an employee duty record. Use the admin navigation sidebar.</p>
         </div>
@@ -5310,30 +5310,30 @@ async function renderEmployeeWorkspaceView(forceFullReload = false) {
       <!-- Workspace Sub-Navigation Tabs -->
       <div class="workspace-subnav" role="tablist">
         <button class="subnav-btn ${currentTab === 'overview' ? 'active' : ''}" id="tabBtnOverview" role="tab" aria-selected="${currentTab === 'overview'}">
-          <span>📊</span> Overview
+          <span>ðŸ“Š</span> Overview
         </button>
         <button class="subnav-btn ${currentTab === 'roster' ? 'active' : ''}" id="tabBtnRoster" role="tab" aria-selected="${currentTab === 'roster'}">
-          <span>📅</span> My Roster
+          <span>ðŸ“…</span> My Roster
         </button>
         <button class="subnav-btn ${currentTab === 'leaves' ? 'active' : ''}" id="tabBtnLeaves" role="tab" aria-selected="${currentTab === 'leaves'}">
-          <span>🏖️</span> Leave Management
+          <span>ðŸ–ï¸</span> Leave Management
           <span class="subnav-badge hidden" id="leavesBadge"></span>
         </button>
         <button class="subnav-btn ${currentTab === 'preferences' ? 'active' : ''}" id="tabBtnPreferences" role="tab" aria-selected="${currentTab === 'preferences'}">
-          <span>⚖️</span> Preferences
+          <span>âš–ï¸</span> Preferences
         </button>
         <button class="subnav-btn ${currentTab === 'handovers' ? 'active' : ''}" id="tabBtnHandovers" role="tab" aria-selected="${currentTab === 'handovers'}">
-          <span>🤝</span> Handovers
+          <span>ðŸ¤</span> Handovers
         </button>
         <button class="subnav-btn ${currentTab === 'notifications' ? 'active' : ''}" id="tabBtnNotifications" role="tab" aria-selected="${currentTab === 'notifications'}">
-          <span>🔔</span> Notifications
+          <span>ðŸ””</span> Notifications
           <span class="subnav-badge hidden" id="notifsBadge"></span>
         </button>
         <button class="subnav-btn ${currentTab === 'activity' ? 'active' : ''}" id="tabBtnActivity" role="tab" aria-selected="${currentTab === 'activity'}">
-          <span>📜</span> Activity / Logs
+          <span>ðŸ“œ</span> Activity / Logs
         </button>
         <button class="subnav-btn ${currentTab === 'profile' ? 'active' : ''}" id="tabBtnProfile" role="tab" aria-selected="${currentTab === 'profile'}">
-          <span>👤</span> Profile
+          <span>ðŸ‘¤</span> Profile
           <span class="subnav-badge hidden" id="profileBadge"></span>
         </button>
       </div>
@@ -5459,11 +5459,11 @@ async function renderEmployeeWorkspaceView(forceFullReload = false) {
       contentDiv.innerHTML = `
         <div class="card" style="border:1px solid #fecaca; background:#fef2f2;">
           <div class="empty-state-box" style="padding:32px 20px;">
-            <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">⚠️</div>
+            <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">âš ï¸</div>
             <h3 style="color:var(--danger); margin-top:8px;">Unable to load personal workspace</h3>
             <p style="color:#7f1d1d; max-width:480px; margin:8px auto 16px;">${escapeHTML(err.message || 'Some workspace data could not be retrieved. Please retry.')}</p>
             <button class="btn btn-primary btn-sm" id="retryDutyScheduleBtn" style="margin-top:4px;">
-              <span>🔄 Retry</span>
+              <span>ðŸ”„ Retry</span>
             </button>
           </div>
         </div>
@@ -5603,11 +5603,11 @@ function renderWorkspaceCurrentTabHTML(tab, data) {
     return `
       <div class="card">
         <div class="empty-state-box" style="padding:40px 20px;">
-          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">âš ï¸</div>
           <h3 style="color:var(--danger); margin-top:8px;">Unable to load roster</h3>
           <p style="color:var(--text-muted); max-width:480px; margin:8px auto 16px;">${escapeHTML(errors.roster)}</p>
           <button class="btn btn-primary btn-sm" onclick="renderEmployeeWorkspaceView(true)">
-            <span>🔄 Retry</span>
+            <span>ðŸ”„ Retry</span>
           </button>
         </div>
       </div>
@@ -5618,11 +5618,11 @@ function renderWorkspaceCurrentTabHTML(tab, data) {
     return `
       <div class="card">
         <div class="empty-state-box" style="padding:40px 20px;">
-          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">âš ï¸</div>
           <h3 style="color:var(--danger); margin-top:8px;">Unable to load leave records</h3>
           <p style="color:var(--text-muted); max-width:480px; margin:8px auto 16px;">${escapeHTML(errors.leaves)}</p>
           <button class="btn btn-primary btn-sm" onclick="renderEmployeeWorkspaceView(true)">
-            <span>🔄 Retry</span>
+            <span>ðŸ”„ Retry</span>
           </button>
         </div>
       </div>
@@ -5633,11 +5633,11 @@ function renderWorkspaceCurrentTabHTML(tab, data) {
     return `
       <div class="card">
         <div class="empty-state-box" style="padding:40px 20px;">
-          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">âš ï¸</div>
           <h3 style="color:var(--danger); margin-top:8px;">Unable to load notifications</h3>
           <p style="color:var(--text-muted); max-width:480px; margin:8px auto 16px;">${escapeHTML(errors.notifs)}</p>
           <button class="btn btn-primary btn-sm" onclick="renderEmployeeWorkspaceView(true)">
-            <span>🔄 Retry</span>
+            <span>ðŸ”„ Retry</span>
           </button>
         </div>
       </div>
@@ -5648,11 +5648,11 @@ function renderWorkspaceCurrentTabHTML(tab, data) {
     return `
       <div class="card">
         <div class="empty-state-box" style="padding:40px 20px;">
-          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">âš ï¸</div>
           <h3 style="color:var(--danger); margin-top:8px;">Unable to load activity logs</h3>
           <p style="color:var(--text-muted); max-width:480px; margin:8px auto 16px;">${escapeHTML(errors.activity)}</p>
           <button class="btn btn-primary btn-sm" onclick="renderEmployeeWorkspaceView(true)">
-            <span>🔄 Retry</span>
+            <span>ðŸ”„ Retry</span>
           </button>
         </div>
       </div>
@@ -5663,11 +5663,11 @@ function renderWorkspaceCurrentTabHTML(tab, data) {
     return `
       <div class="card">
         <div class="empty-state-box" style="padding:40px 20px;">
-          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger); font-size:2.5rem;">âš ï¸</div>
           <h3 style="color:var(--danger); margin-top:8px;">Unable to load profile</h3>
           <p style="color:var(--text-muted); max-width:480px; margin:8px auto 16px;">${escapeHTML(errors.profile)}</p>
           <button class="btn btn-primary btn-sm" onclick="renderEmployeeWorkspaceView(true)">
-            <span>🔄 Retry</span>
+            <span>ðŸ”„ Retry</span>
           </button>
         </div>
       </div>
@@ -5727,36 +5727,36 @@ function renderWorkspaceOverviewHTML(data) {
   let shiftTitle = "Standby / Not Assigned";
   let timingSubtext = "No working hours";
   let statusBadge = `<span class="flag-badge flag-weeklyoff">UNSCHEDULED</span>`;
-  let iconEmoji = "📅";
+  let iconEmoji = "ðŸ“…";
   let iconBg = "#f1f5f9";
   let iconColor = "#64748b";
 
   if (duty.status === "HOLIDAY") {
     shiftTitle = "OFFICIAL HOLIDAY";
     timingSubtext = duty.leaveReason ? `Holiday: ${duty.leaveReason}` : (duty.shiftName || "Gazetted Holiday (Office Closed)");
-    statusBadge = `<span class="flag-badge flag-holiday" style="background:#fef3c7; color:#b45309; font-weight:700; border:1px solid #fde68a;">🎉 OFF — Official Holiday</span>`;
+    statusBadge = `<span class="flag-badge flag-holiday" style="background:#fef3c7; color:#b45309; font-weight:700; border:1px solid #fde68a;">🎉 OFF â€” Official Holiday</span>`;
     iconEmoji = "🎉";
     iconBg = "#fef3c7";
     iconColor = "#b45309";
   } else if (duty.status === "EMPLOYEE_HOLIDAY") {
     shiftTitle = "APPROVED OFF / HOLIDAY";
     timingSubtext = duty.leaveReason ? `Custom Off: ${duty.leaveReason}` : "Approved Employee Off / Holiday Requirement";
-    statusBadge = `<span class="flag-badge flag-holiday" style="background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">🏖️ OFF — Custom Holiday / Off</span>`;
-    iconEmoji = "🏖️";
+    statusBadge = `<span class="flag-badge flag-holiday" style="background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">ðŸ–ï¸ OFF â€” Custom Holiday / Off</span>`;
+    iconEmoji = "ðŸ–ï¸";
     iconBg = "#e0e7ff";
     iconColor = "#3730a3";
   } else if (duty.status === "LEAVE") {
     shiftTitle = "ON LEAVE";
     timingSubtext = duty.leaveReason ? `Approved: ${duty.leaveReason}` : (duty.leaveType || "Approved Absence");
-    statusBadge = `<span class="flag-badge flag-leave">🏖️ OFF — Approved Leave</span>`;
-    iconEmoji = "🏖️";
+    statusBadge = `<span class="flag-badge flag-leave">ðŸ–ï¸ OFF â€” Approved Leave</span>`;
+    iconEmoji = "ðŸ–ï¸";
     iconBg = "var(--shift-leave-bg)";
     iconColor = "var(--shift-leave-color)";
   } else if (duty.status === "OFF") {
     shiftTitle = "WEEKLY OFF";
     timingSubtext = "Scheduled Rest Day (No working hours)";
-    statusBadge = `<span class="flag-badge flag-weeklyoff">🛋️ OFF — Weekly Rest</span>`;
-    iconEmoji = "🛋️";
+    statusBadge = `<span class="flag-badge flag-weeklyoff">ðŸ›‹ï¸ OFF â€” Weekly Rest</span>`;
+    iconEmoji = "ðŸ›‹ï¸";
     iconBg = "var(--shift-off-bg)";
     iconColor = "var(--shift-off-color)";
   } else if (duty.status === "WORKING") {
@@ -5767,34 +5767,34 @@ function renderWorkspaceOverviewHTML(data) {
 
     if (duty.shiftType === "NIGHT") {
       timingSubtext = `${timeRange} (Ends Next Day)`;
-      iconEmoji = "🌙";
+      iconEmoji = "ðŸŒ™";
       iconBg = "var(--shift-night-bg)";
       iconColor = "var(--shift-night-color)";
     } else if (duty.shiftType === "MORNING") {
       timingSubtext = `${timeRange} (Morning Duty)`;
-      iconEmoji = "☀️";
+      iconEmoji = "â˜€ï¸";
       iconBg = "var(--shift-morning-bg)";
       iconColor = "var(--shift-morning-color)";
     } else if (duty.shiftType === "GENERAL") {
       timingSubtext = `${timeRange} (General Hours)`;
-      iconEmoji = "💼";
+      iconEmoji = "ðŸ’¼";
       iconBg = "var(--shift-general-bg)";
       iconColor = "var(--shift-general-color)";
     } else if (duty.shiftType === "EVENING") {
       timingSubtext = `${timeRange} (Evening Duty)`;
-      iconEmoji = "🌆";
+      iconEmoji = "ðŸŒ†";
       iconBg = "var(--shift-evening-bg)";
       iconColor = "var(--shift-evening-color)";
     } else {
       timingSubtext = timeRange;
-      iconEmoji = "⏱️";
+      iconEmoji = "â±ï¸";
       iconBg = "#eff6ff";
       iconColor = "#2563eb";
     }
 
     statusBadge = duty.source === "OVERRIDE"
-      ? `<span class="flag-badge flag-override">⚡ WORKING (Override)</span>`
-      : `<span class="flag-badge flag-working">✅ ON DUTY</span>`;
+      ? `<span class="flag-badge flag-override">âš¡ WORKING (Override)</span>`
+      : `<span class="flag-badge flag-working">âœ… ON DUTY</span>`;
   }
 
   // Next Duty Context
@@ -5853,14 +5853,14 @@ function renderWorkspaceOverviewHTML(data) {
       return `
         <div style="flex: 1; min-width: 95px; padding: 12px 10px; border-radius: var(--radius-md); background: ${isToday ? 'var(--primary-light)' : (hol ? '#fffbeb' : 'var(--surface)')}; border: 1.5px solid ${isToday ? 'var(--primary)' : (hol ? '#fde68a' : 'var(--border)')}; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; box-shadow: ${isToday ? '0 2px 8px rgba(37,99,235,0.18)' : 'none'};">
           <div style="font-size: 0.72rem; font-weight: 700; color: ${isToday ? 'var(--primary)' : (hol ? '#b45309' : 'var(--text-muted)')}; letter-spacing: 0.05em;">
-            ${dayName} ${isToday ? '• TODAY' : ''}
+            ${dayName} ${isToday ? 'â€¢ TODAY' : ''}
           </div>
           <div style="font-size: 1.15rem; font-weight: 800; color: ${hol ? '#b45309' : 'var(--text-main)'};">
             ${dayNum}
           </div>
           <div style="margin-top: 2px;">
             <span class="badge ${badgeClass}" style="font-size: 0.72rem; font-weight: 700; padding: 2px 8px; ${hol ? 'background:#fef3c7; color:#b45309; border:1px solid #fde68a;' : ''}">
-              ${a.overridden ? '⚡ ' : ''}${shiftLabel}
+              ${a.overridden ? 'âš¡ ' : ''}${shiftLabel}
             </span>
           </div>
           <div style="font-size: 0.70rem; color: ${hol ? '#b45309' : 'var(--text-muted)'}; line-height: 1.2; margin-top: 2px; font-weight:${hol ? '600' : 'normal'};">
@@ -5909,7 +5909,7 @@ function renderWorkspaceOverviewHTML(data) {
         </div>
         <div>
           <button class="btn btn-secondary btn-sm" id="overviewEditProfileBtn" onclick="navigateTo('profile');">
-            <span>👤 Edit Profile</span>
+            <span>ðŸ‘¤ Edit Profile</span>
           </button>
         </div>
       </div>
@@ -5952,7 +5952,7 @@ function renderWorkspaceOverviewHTML(data) {
               <h3 style="margin: 4px 0 0; font-size: 1.3rem; font-weight: 800; color: var(--text-main);">${escapeHTML(nextText)}</h3>
             </div>
             <div class="stat-icon" style="background: #f0fdf4; color: #16a34a; font-size: 1.3rem; width: 44px; height: 44px; border-radius: var(--radius-md);">
-              ⏭️
+              â­ï¸
             </div>
           </div>
           <div style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 12px;">
@@ -5980,7 +5980,7 @@ function renderWorkspaceOverviewHTML(data) {
       <div class="metric-card">
         <div class="metric-header">
           <span class="metric-title">Leave Status</span>
-          <div class="stat-icon" style="background: #fef3c7; color: #d97706; font-size: 1.2rem;">🏖️</div>
+          <div class="stat-icon" style="background: #fef3c7; color: #d97706; font-size: 1.2rem;">ðŸ–ï¸</div>
         </div>
         <div class="metric-value" style="font-size: 1.3rem; margin-top: 4px;">
           <span>${pendingCount}</span> <small style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">Pending</small> &bull;
@@ -5998,7 +5998,7 @@ function renderWorkspaceOverviewHTML(data) {
       <div class="metric-card">
         <div class="metric-header">
           <span class="metric-title">Notifications</span>
-          <div class="stat-icon" style="background: #eff6ff; color: #2563eb; font-size: 1.2rem;">🔔</div>
+          <div class="stat-icon" style="background: #eff6ff; color: #2563eb; font-size: 1.2rem;">ðŸ””</div>
         </div>
         <div class="metric-value" style="font-size: 1.3rem; margin-top: 4px;">
           <span>${unreadNotifs.length}</span> <small style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">Unread</small>
@@ -6015,20 +6015,20 @@ function renderWorkspaceOverviewHTML(data) {
       <div class="metric-card" style="display: flex; flex-direction: column; justify-content: space-between;">
         <div class="metric-header">
           <span class="metric-title">Self-Service Shortcuts</span>
-          <div class="stat-icon" style="background: #f1f5f9; color: #475569; font-size: 1.2rem;">⚡</div>
+          <div class="stat-icon" style="background: #f1f5f9; color: #475569; font-size: 1.2rem;">âš¡</div>
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px;">
           <button class="btn btn-secondary btn-sm" id="quickViewRosterBtn" onclick="navigateTo('roster');" style="padding: 6px 8px; font-size: 0.78rem;">
-            📅 Roster
+            ðŸ“… Roster
           </button>
           <button class="btn btn-secondary btn-sm" id="quickApplyLeaveBtn" onclick="navigateTo('leaves');" style="padding: 6px 8px; font-size: 0.78rem;">
-            🏖️ Leave
+            ðŸ–ï¸ Leave
           </button>
           <button class="btn btn-secondary btn-sm" id="quickViewProfileBtn" onclick="navigateTo('profile');" style="padding: 6px 8px; font-size: 0.78rem;">
-            👤 Profile
+            ðŸ‘¤ Profile
           </button>
           <button class="btn btn-secondary btn-sm" id="quickViewActivityBtn" onclick="navigateTo('activity');" style="padding: 6px 8px; font-size: 0.78rem;">
-            📜 Logs
+            ðŸ“œ Logs
           </button>
         </div>
       </div>
@@ -6072,7 +6072,7 @@ function renderEmployeeRosterCalendarHTML(list) {
   if (!list.length) {
     return `
       <div class="empty-state-box" style="padding:40px 20px;">
-        <div class="empty-state-icon" style="font-size:2.5rem;">📅</div>
+        <div class="empty-state-icon" style="font-size:2.5rem;">ðŸ“…</div>
         <h3>No schedule entries match your filter</h3>
         <p style="color:var(--text-muted); max-width:400px; margin:8px auto;">Try clearing search or choosing "All Duties".</p>
       </div>
@@ -6101,20 +6101,20 @@ function renderEmployeeRosterCalendarHTML(list) {
             <div class="shift-subgroup" style="margin-top:8px;">
               <strong style="color:#b45309; font-size:1.05rem;">🎉 HOLIDAY</strong>
               <div style="font-size:0.88rem; font-weight:700; color:#92400e; margin-top:4px;">${escapeHTML(hol.name)}</div>
-              <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Official Public Holiday • No Duty Required</div>
+              <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Official Public Holiday â€¢ No Duty Required</div>
             </div>
           `;
         } else if (a.status === "EMPLOYEE_HOLIDAY" || (a.onLeave && a.leaveReason && a.leaveReason.toLowerCase().includes("holiday"))) {
-          statusBadge = `<span class="flag-badge flag-holiday" style="font-size:0.75rem; padding:3px 8px; background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">🏖️ CUSTOM OFF</span>`;
+          statusBadge = `<span class="flag-badge flag-holiday" style="font-size:0.75rem; padding:3px 8px; background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">ðŸ–ï¸ CUSTOM OFF</span>`;
           bodyHtml = `
             <div class="shift-subgroup" style="margin-top:8px;">
               <strong style="color:#3730a3; font-size:1.05rem;">CUSTOM OFF</strong>
               <div style="font-size:0.78rem; color:#4338ca; margin-top:4px;">${escapeHTML(a.leaveReason || "Approved Custom Holiday/Off")}</div>
-              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Approved Employee Off • No duty required</div>
+              <div style="font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Approved Employee Off â€¢ No duty required</div>
             </div>
           `;
         } else if (a.onLeave) {
-          statusBadge = `<span class="flag-badge flag-leave" style="font-size:0.75rem; padding:3px 8px;">🏖️ LEAVE</span>`;
+          statusBadge = `<span class="flag-badge flag-leave" style="font-size:0.75rem; padding:3px 8px;">ðŸ–ï¸ LEAVE</span>`;
           bodyHtml = `
             <div class="shift-subgroup" style="margin-top:8px;">
               <strong style="color:var(--shift-leave-color, #b45309); font-size:1.05rem;">LEAVE</strong>
@@ -6123,7 +6123,7 @@ function renderEmployeeRosterCalendarHTML(list) {
             </div>
           `;
         } else if (a.weeklyOff || a.shiftType === "OFF") {
-          statusBadge = `<span class="flag-badge flag-weeklyoff" style="font-size:0.75rem; padding:3px 8px;">🛋️ OFF</span>`;
+          statusBadge = `<span class="flag-badge flag-weeklyoff" style="font-size:0.75rem; padding:3px 8px;">ðŸ›‹ï¸ OFF</span>`;
           bodyHtml = `
             <div class="shift-subgroup" style="margin-top:8px;">
               <strong style="color:var(--shift-off-color, #475569); font-size:1.05rem;">WEEKLY OFF</strong>
@@ -6134,12 +6134,12 @@ function renderEmployeeRosterCalendarHTML(list) {
         } else {
           const shiftType = a.shiftType || "GENERAL";
           const timingDisplay = getShiftTimingDisplay(shiftType);
-          let shiftEmoji = "⏱️";
+          let shiftEmoji = "â±ï¸";
           let shiftClass = "general";
-          if (shiftType === "MORNING") { shiftEmoji = "☀️"; shiftClass = "morning"; }
-          else if (shiftType === "GENERAL") { shiftEmoji = "💼"; shiftClass = "general"; }
-          else if (shiftType === "EVENING") { shiftEmoji = "🌆"; shiftClass = "evening"; }
-          else if (shiftType === "NIGHT") { shiftEmoji = "🌙"; shiftClass = "night"; }
+          if (shiftType === "MORNING") { shiftEmoji = "â˜€ï¸"; shiftClass = "morning"; }
+          else if (shiftType === "GENERAL") { shiftEmoji = "ðŸ’¼"; shiftClass = "general"; }
+          else if (shiftType === "EVENING") { shiftEmoji = "ðŸŒ†"; shiftClass = "evening"; }
+          else if (shiftType === "NIGHT") { shiftEmoji = "ðŸŒ™"; shiftClass = "night"; }
 
           statusBadge = `<span class="badge ${shiftClass}" style="font-size:0.75rem; padding:3px 8px;">${shiftEmoji} ${shiftType}</span>`;
           bodyHtml = `
@@ -6149,7 +6149,7 @@ function renderEmployeeRosterCalendarHTML(list) {
                 ${timingDisplay}
               </div>
               <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
-                ${a.overridden ? '<span class="flag-badge flag-override" style="font-size:0.72rem;">⚡ OVERRIDE</span>' : '<span style="font-size:0.75rem; color:var(--text-muted);">Standard Duty</span>'}
+                ${a.overridden ? '<span class="flag-badge flag-override" style="font-size:0.72rem;">âš¡ OVERRIDE</span>' : '<span style="font-size:0.75rem; color:var(--text-muted);">Standard Duty</span>'}
                 ${a.id ? `
                   <button class="btn-link-xs" data-action="why-this-shift" data-assign-id="${a.id}" style="font-size:0.72rem;">
                     Why this shift?
@@ -6240,7 +6240,7 @@ function formatWeekLabel(startISO, endISO) {
   const eMon = eObj.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
   const eYr = eObj.getUTCFullYear();
 
-  return `${sDay} ${sMon} – ${eDay} ${eMon} ${eYr}`;
+  return `${sDay} ${sMon} â€“ ${eDay} ${eMon} ${eYr}`;
 }
 
 function getDaysOfWeekRange(startISO) {
@@ -6430,7 +6430,7 @@ function renderWorkspaceRosterHTML(roster, empId) {
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
           <button class="btn btn-secondary btn-sm" id="rosterLogViewBtn" title="Refresh Schedule" style="padding:5px 10px;">
-            <span>🔄 Refresh</span>
+            <span>ðŸ”„ Refresh</span>
           </button>
         </div>
       </div>
@@ -6453,24 +6453,24 @@ function renderWorkspaceRosterHTML(roster, empId) {
           ${weekMode !== 'all' ? `
             <div class="roster-nav-controls">
               <button class="btn btn-secondary btn-sm" id="empPrevWeekBtn" title="Previous 7 Days" style="padding:4px 9px; font-weight:bold;">
-                ‹
+                â€¹
               </button>
               ${weekMode === 'selected' ? `
                 <select id="empWeekSelectDropdown" class="form-control" style="font-size:0.84rem; font-weight:600; padding:4px 8px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-main); max-width:240px;">
                   ${dropdownWeeks.map(w => `
                     <option value="${w.key}" ${w.key === activeWeekKey ? 'selected' : ''}>
-                      ${w.label} ${w.isCurrent ? '• Current' : ''}
+                      ${w.label} ${w.isCurrent ? 'â€¢ Current' : ''}
                     </option>
                   `).join('')}
                 </select>
               ` : `
                 <span style="font-size:0.84rem; font-weight:700; color:var(--text-main); padding:4px 10px; background:var(--bg-card); border-radius:6px; border:1px solid var(--border-color); display:inline-flex; align-items:center; gap:6px;">
-                  <span>📅 ${activeWeekLabel}</span>
+                  <span>ðŸ“… ${activeWeekLabel}</span>
                   ${activeWeekIsCurrent ? '<span class="badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.7rem; font-weight:700;">Current</span>' : ''}
                 </span>
               `}
               <button class="btn btn-secondary btn-sm" id="empNextWeekBtn" title="Next 7 Days" style="padding:4px 9px; font-weight:bold;">
-                ›
+                â€º
               </button>
             </div>
           ` : ''}
@@ -6479,11 +6479,11 @@ function renderWorkspaceRosterHTML(roster, empId) {
         <!-- Inline Summary Strip -->
         <div class="roster-summary-inline">
           <span class="summary-item">Working <strong style="color:var(--success, #16a34a);">${summary.working}</strong></span>
-          <span class="summary-dot">•</span>
+          <span class="summary-dot">â€¢</span>
           <span class="summary-item">Leave <strong style="color:var(--warning, #d97706);">${summary.leave}</strong></span>
-          <span class="summary-dot">•</span>
+          <span class="summary-dot">â€¢</span>
           <span class="summary-item">Holiday <strong style="color:#b45309;">${summary.holiday}</strong></span>
-          <span class="summary-dot">•</span>
+          <span class="summary-dot">â€¢</span>
           <span class="summary-item">Weekly Off <strong style="color:var(--text-main);">${summary.off}</strong></span>
         </div>
       </div>
@@ -6511,10 +6511,10 @@ function renderWorkspaceRosterHTML(roster, empId) {
           <span style="font-size:0.78rem; font-weight:700; color:var(--text-muted);">View:</span>
           <div class="btn-group" role="group" aria-label="Employee Roster View Mode">
             <button class="btn btn-sm ${viewMode === 'table' ? 'btn-primary' : 'btn-secondary'}" id="empToggleTableViewBtn" title="List View">
-              📋 List
+              ðŸ“‹ List
             </button>
             <button class="btn btn-sm ${viewMode === 'calendar' ? 'btn-primary' : 'btn-secondary'}" id="empToggleCalendarViewBtn" title="Calendar View">
-              📅 Calendar
+              ðŸ“… Calendar
             </button>
           </div>
         </div>
@@ -6534,7 +6534,7 @@ function renderEmpRosterBodyHTML(roster, weekMode, activeWeek, displayEntries, v
     if (!publishedWeeks.length) {
       return `
         <div class="empty-state-box" style="padding:40px 20px;">
-          <div class="empty-state-icon" style="font-size:2.5rem;">📅</div>
+          <div class="empty-state-icon" style="font-size:2.5rem;">ðŸ“…</div>
           <h3>No published roster records found</h3>
           <p style="color:var(--text-muted); max-width:400px; margin:8px auto;">You do not have any published shifts in the system yet.</p>
         </div>
@@ -6550,7 +6550,7 @@ function renderEmpRosterBodyHTML(roster, weekMode, activeWeek, displayEntries, v
             <div class="roster-week-group">
               <div class="roster-week-group-header">
                 <div style="display:flex; align-items:center; gap:8px;">
-                  <span>📅 ${w.label}</span>
+                  <span>ðŸ“… ${w.label}</span>
                   ${w.isCurrent ? '<span class="badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.7rem; font-weight:700;">Current Week</span>' : ''}
                 </div>
                 <span style="font-size:0.76rem; color:var(--text-muted); font-weight:600;">7 Days Scheduled</span>
@@ -6570,7 +6570,7 @@ function renderEmpRosterBodyHTML(roster, weekMode, activeWeek, displayEntries, v
     const firstPublishedWeek = (availableWeeks || []).find(w => w.assignments && w.assignments.length > 0);
     return `
       <div class="empty-state-box" style="padding:36px 20px;">
-        <div class="empty-state-icon" style="font-size:2.2rem;">📅</div>
+        <div class="empty-state-icon" style="font-size:2.2rem;">ðŸ“…</div>
         <h3 style="margin-top:8px;">No roster available for this week</h3>
         <p style="color:var(--text-muted); max-width:380px; margin:6px auto 14px;">
           Assignments for ${activeWeek ? activeWeek.label : 'this period'} have not been published yet.
@@ -6782,14 +6782,14 @@ function renderWorkspaceNotificationsHTML(notifications) {
         </div>
         ${unreadList.length ? `
           <button class="btn btn-secondary btn-sm" id="wsNotifMarkAllReadBtn">
-            <span>✓ Mark All Read</span>
+            <span>âœ“ Mark All Read</span>
           </button>
         ` : ''}
       </div>
       <div class="card-body">
         ${(!notifications || !notifications.length) ? `
           <div class="empty-state-box" style="padding:40px 20px;">
-            <div class="empty-state-icon">🔔</div>
+            <div class="empty-state-icon">ðŸ””</div>
             <h3>No notifications</h3>
             <p>You have no notifications in your inbox.</p>
           </div>
@@ -6806,7 +6806,7 @@ function renderWorkspaceNotificationsHTML(notifications) {
                   <span class="badge ${n.type === 'ROSTER_PUBLISHED' ? 'morning' : 'general'}">${n.type}</span>
                   ${!n.readStatus ? `
                     <button class="btn-link-xs" data-ws-mark-read="${n.id}">Mark as read</button>
-                  ` : `<span style="font-size:0.72rem; color:var(--text-muted);">✓ Read</span>`}
+                  ` : `<span style="font-size:0.72rem; color:var(--text-muted);">âœ“ Read</span>`}
                 </div>
               </div>
             `).join("")}
@@ -6870,7 +6870,7 @@ function renderWorkspaceActivityHTML(activityData, activeCategory = "ALL") {
   if (!list.length) {
     timelineHtml = `
       <div class="empty-state-box" style="padding:40px 20px;">
-        <div class="empty-state-icon" style="font-size:2.5rem;">📜</div>
+        <div class="empty-state-icon" style="font-size:2.5rem;">ðŸ“œ</div>
         <h3>No activity records found</h3>
         <p style="color:var(--text-muted); max-width:400px; margin:8px auto;">No actions match the selected filter category.</p>
       </div>
@@ -6880,7 +6880,7 @@ function renderWorkspaceActivityHTML(activityData, activeCategory = "ALL") {
     timelineHtml = Object.keys(groups).map(dateHeader => `
       <div class="activity-date-group">
         <div class="activity-date-header">
-          <span>📅</span> ${dateHeader}
+          <span>ðŸ“…</span> ${dateHeader}
         </div>
         <div class="activity-timeline">
           ${groups[dateHeader].map(item => renderActivityItemHTML(item)).join("")}
@@ -6923,7 +6923,7 @@ function renderWorkspaceActivityHTML(activityData, activeCategory = "ALL") {
           </div>
         ` : (list.length > 0 ? `
           <div style="text-align:center; margin-top:20px; font-size:0.76rem; color:var(--text-muted);">
-            ✓ All recent activity records loaded
+            âœ“ All recent activity records loaded
           </div>
         ` : '')}
 
@@ -6933,16 +6933,16 @@ function renderWorkspaceActivityHTML(activityData, activeCategory = "ALL") {
 }
 
 function renderActivityItemHTML(item) {
-  let icon = "📜";
-  if (item.category === "SECURITY") icon = "🔐";
-  else if (item.category === "ROSTER") icon = "📅";
-  else if (item.category === "LEAVE") icon = "📝";
-  else if (item.category === "NOTIFICATION") icon = "🔔";
-  else if (item.category === "ACCOUNT") icon = "👤";
+  let icon = "ðŸ“œ";
+  if (item.category === "SECURITY") icon = "ðŸ”";
+  else if (item.category === "ROSTER") icon = "ðŸ“…";
+  else if (item.category === "LEAVE") icon = "ðŸ“";
+  else if (item.category === "NOTIFICATION") icon = "ðŸ””";
+  else if (item.category === "ACCOUNT") icon = "ðŸ‘¤";
 
-  if (item.action === "FAILED_LOGIN") icon = "⚠️";
-  if (item.action === "LOGOUT") icon = "🚪";
-  if (item.action === "PASSWORD_CHANGED") icon = "🔑";
+  if (item.action === "FAILED_LOGIN") icon = "âš ï¸";
+  if (item.action === "LOGOUT") icon = "ðŸšª";
+  if (item.action === "PASSWORD_CHANGED") icon = "ðŸ”‘";
 
   const timeStr = formatActivityTime(item.createdAt);
   const actionTitle = formatActionTitle(item.action);
@@ -6962,7 +6962,7 @@ function renderActivityItemHTML(item) {
         </div>
         <div class="activity-desc">${escapeHTML(item.description)}</div>
         <div class="activity-meta">
-          <span>⏰ ${timeStr}</span>
+          <span>â° ${timeStr}</span>
           ${item.source ? `<span class="activity-meta-source">Source: ${escapeHTML(item.source)}</span>` : ''}
         </div>
       </div>
@@ -7408,7 +7408,7 @@ function renderWorkspaceProfileHTML(employee, profile, changeRequests = []) {
             <h3>Account Details & Security</h3>
             <span class="card-subtext">Manage your login account and password</span>
           </div>
-          <span class="badge morning">🔐 Account Security</span>
+          <span class="badge morning">ðŸ” Account Security</span>
         </div>
         <div class="card-body">
           <div class="form-row two-col" style="align-items:start;">
@@ -7428,7 +7428,7 @@ function renderWorkspaceProfileHTML(employee, profile, changeRequests = []) {
                 </div>
               </div>
               <div class="alert-info-box" style="margin-top:12px; background-color:var(--bg-app); border-color:var(--border-light); color:var(--text-muted);">
-                <strong style="color:var(--text-main); display:block; margin-bottom:2px;">🛡️ Security Notice:</strong>
+                <strong style="color:var(--text-main); display:block; margin-bottom:2px;">ðŸ›¡ï¸ Security Notice:</strong>
                 <span style="font-size:0.78rem;">Your login credentials and account actions are recorded in the activity log. Keep your password confidential.</span>
               </div>
             </div>
@@ -7440,8 +7440,8 @@ function renderWorkspaceProfileHTML(employee, profile, changeRequests = []) {
               <div class="form-group">
                 <label for="changeCurrentPassword">Current Password <span class="req">*</span></label>
                 <div class="input-with-icon">
-                  <input type="password" id="changeCurrentPassword" placeholder="••••••••" required autocomplete="current-password">
-                  <button type="button" class="password-toggle" id="toggleCurrentPwBtn" title="Show/Hide Password">👁️</button>
+                  <input type="password" id="changeCurrentPassword" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" required autocomplete="current-password">
+                  <button type="button" class="password-toggle" id="toggleCurrentPwBtn" title="Show/Hide Password">ðŸ‘ï¸</button>
                 </div>
               </div>
 
@@ -7449,7 +7449,7 @@ function renderWorkspaceProfileHTML(employee, profile, changeRequests = []) {
                 <label for="changeNewPassword">New Password <span class="req">*</span></label>
                 <div class="input-with-icon">
                   <input type="password" id="changeNewPassword" placeholder="Minimum 6 characters" required autocomplete="new-password">
-                  <button type="button" class="password-toggle" id="toggleNewPwBtn" title="Show/Hide Password">👁️</button>
+                  <button type="button" class="password-toggle" id="toggleNewPwBtn" title="Show/Hide Password">ðŸ‘ï¸</button>
                 </div>
                 <small style="font-size:0.72rem; color:var(--text-muted);">Must be at least 6 characters long</small>
               </div>
@@ -7458,7 +7458,7 @@ function renderWorkspaceProfileHTML(employee, profile, changeRequests = []) {
                 <label for="changeConfirmPassword">Confirm New Password <span class="req">*</span></label>
                 <div class="input-with-icon">
                   <input type="password" id="changeConfirmPassword" placeholder="Re-enter new password" required autocomplete="new-password">
-                  <button type="button" class="password-toggle" id="toggleConfirmPwBtn" title="Show/Hide Password">👁️</button>
+                  <button type="button" class="password-toggle" id="toggleConfirmPwBtn" title="Show/Hide Password">ðŸ‘ï¸</button>
                 </div>
               </div>
 
@@ -7530,7 +7530,7 @@ function renderMyChangeRequestsTableHTML(list) {
   if (!list || !list.length) {
     return `
       <div class="empty-state-box" style="padding:32px 20px;">
-        <div class="empty-state-icon" style="font-size:2rem;">📋</div>
+        <div class="empty-state-icon" style="font-size:2rem;">ðŸ“‹</div>
         <h3>No Change Requests</h3>
         <p style="color:var(--text-muted); font-size:0.85rem;">You have not submitted any profile change requests. Use the "Request Change" buttons above to submit updates.</p>
       </div>
@@ -7700,12 +7700,12 @@ function renderUpcomingShiftsTableHTML(list) {
           let flagHtml = `<span class="flag-badge flag-working">WORKING</span>`;
           if (a.onLeave) {
             flagHtml = (a.status === "EMPLOYEE_HOLIDAY" || (a.leaveReason && a.leaveReason.toLowerCase().includes("holiday")))
-              ? `<span class="flag-badge flag-holiday" style="background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">🏖️ OFF — Custom Off</span>`
-              : `<span class="flag-badge flag-leave">🏖️ OFF — Leave</span>`;
+              ? `<span class="flag-badge flag-holiday" style="background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">ðŸ–ï¸ OFF â€” Custom Off</span>`
+              : `<span class="flag-badge flag-leave">ðŸ–ï¸ OFF â€” Leave</span>`;
           } else if (a.weeklyOff || a.shiftType === "OFF") {
-            flagHtml = `<span class="flag-badge flag-weeklyoff">🛋️ OFF — Weekly OFF</span>`;
+            flagHtml = `<span class="flag-badge flag-weeklyoff">ðŸ›‹ï¸ OFF â€” Weekly OFF</span>`;
           } else if (a.overridden) {
-            flagHtml = `<span class="flag-badge flag-override">⚡ OVERRIDE</span>`;
+            flagHtml = `<span class="flag-badge flag-override">âš¡ OVERRIDE</span>`;
           }
 
           return `
@@ -7761,7 +7761,7 @@ async function renderEmployeePreferencesTabHTML() {
           <div style="margin-bottom:24px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
               <h4 style="margin:0; font-size:0.96rem; font-weight:700; color:var(--text-main);">
-                📅 Recurring Weekly Shift Preferences
+                ðŸ“… Recurring Weekly Shift Preferences
               </h4>
               <span class="badge general" style="font-size:0.75rem;">${recList.length} Active Rule${recList.length === 1 ? '' : 's'}</span>
             </div>
@@ -7797,7 +7797,7 @@ async function renderEmployeePreferencesTabHTML() {
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
               <h4 style="margin:0; font-size:0.96rem; font-weight:700; color:var(--text-main);">
-                📌 Date-Specific Shift Preferences &amp; Restrictions
+                ðŸ“Œ Date-Specific Shift Preferences &amp; Restrictions
               </h4>
               <span class="badge general" style="font-size:0.75rem;">${dateList.length} Rule${dateList.length === 1 ? '' : 's'}</span>
             </div>
@@ -7854,7 +7854,7 @@ async function openEmployeeRulesModal() {
   const empCode = (state.empProfile && state.empProfile.employeeCode) || (state.profile && state.profile.username) || "";
   const empName = (state.empProfile && `${state.empProfile.firstName} ${state.empProfile.lastName || ''}`.trim()) || (state.profile && state.profile.employeeName) || "Employee";
   if (subTitle) {
-    subTitle.textContent = empCode ? `${empName} (${empCode}) — Shift Preference Rules` : "Active recurring patterns & date-specific preferences";
+    subTitle.textContent = empCode ? `${empName} (${empCode}) â€” Shift Preference Rules` : "Active recurring patterns & date-specific preferences";
   }
 
   // Open modal immediately
@@ -7879,13 +7879,13 @@ async function openEmployeeRulesModal() {
     if (!hasAnyRules) {
       body.innerHTML = `
         <div style="text-align:center; padding:36px 16px;">
-          <div style="font-size:2.4rem; margin-bottom:12px; color:var(--text-muted);">📋</div>
+          <div style="font-size:2.4rem; margin-bottom:12px; color:var(--text-muted);">ðŸ“‹</div>
           <h4 style="margin:0 0 8px; font-size:1.05rem; color:var(--text-primary); font-weight:700;">No Rules Configured</h4>
           <p style="color:var(--text-muted, #64748b); font-size:0.9rem; max-width:460px; margin:0 auto 16px; line-height:1.5;">
             No shift preference rules have been configured for your profile.
           </p>
           <div class="alert-info-box" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; font-size:0.82rem; color:#475569; text-align:left; max-width:540px; margin:0 auto; line-height:1.5;">
-            <strong style="color:#0f172a; display:block; margin-bottom:4px;">ℹ️ Requesting Shift Preferences:</strong>
+            <strong style="color:#0f172a; display:block; margin-bottom:4px;">â„¹ï¸ Requesting Shift Preferences:</strong>
             Shift preferences, recurring assignments, and day-off restrictions are managed and approved by system administrators. Please contact your administrator to configure your shift rules.
           </div>
         </div>
@@ -7913,7 +7913,7 @@ async function openEmployeeRulesModal() {
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <h4 style="margin:0; font-size:0.95rem; font-weight:700; color:var(--text-primary, #0f172a); display:flex; align-items:center; gap:6px;">
-              <span>📅</span> Recurring Weekly Rules
+              <span>ðŸ“…</span> Recurring Weekly Rules
             </h4>
             <span class="badge general" style="font-size:0.72rem;">${recList.length} Rule${recList.length === 1 ? '' : 's'}</span>
           </div>
@@ -7940,8 +7940,8 @@ async function openEmployeeRulesModal() {
                       <td style="padding:8px 12px;"><span class="badge ${formatShiftBadgeClass(r.shiftType)}">${escapeHTML(formatShiftName(r.shiftType))}</span></td>
                       <td style="padding:8px 12px;">
                         ${r.preferenceType === 'DO_NOT_ASSIGN'
-                          ? '<span class="badge badge-danger" style="background:#fee2e2; color:#991b1b; font-size:0.72rem; font-weight:700;">⛔ Do Not Assign</span>'
-                          : '<span class="badge badge-success" style="background:#dcfce7; color:#166534; font-size:0.72rem; font-weight:700;">⭐ Preferred</span>'}
+                          ? '<span class="badge badge-danger" style="background:#fee2e2; color:#991b1b; font-size:0.72rem; font-weight:700;">â›” Do Not Assign</span>'
+                          : '<span class="badge badge-success" style="background:#dcfce7; color:#166534; font-size:0.72rem; font-weight:700;">â­ Preferred</span>'}
                       </td>
                       <td style="padding:8px 12px;">
                         ${r.active !== false
@@ -7961,7 +7961,7 @@ async function openEmployeeRulesModal() {
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <h4 style="margin:0; font-size:0.95rem; font-weight:700; color:var(--text-primary, #0f172a); display:flex; align-items:center; gap:6px;">
-              <span>📌</span> Date-Specific Rules
+              <span>ðŸ“Œ</span> Date-Specific Rules
             </h4>
             <span class="badge general" style="font-size:0.72rem;">${dateList.length} Rule${dateList.length === 1 ? '' : 's'}</span>
           </div>
@@ -7988,8 +7988,8 @@ async function openEmployeeRulesModal() {
                       <td style="padding:8px 12px;"><span class="badge ${formatShiftBadgeClass(d.shiftType)}">${escapeHTML(formatShiftName(d.shiftType))}</span></td>
                       <td style="padding:8px 12px;">
                         ${d.preferenceType === 'DO_NOT_ASSIGN'
-                          ? '<span class="badge badge-danger" style="background:#fee2e2; color:#991b1b; font-size:0.72rem; font-weight:700;">⛔ Do Not Assign</span>'
-                          : '<span class="badge badge-success" style="background:#dcfce7; color:#166534; font-size:0.72rem; font-weight:700;">⭐ Preferred</span>'}
+                          ? '<span class="badge badge-danger" style="background:#fee2e2; color:#991b1b; font-size:0.72rem; font-weight:700;">â›” Do Not Assign</span>'
+                          : '<span class="badge badge-success" style="background:#dcfce7; color:#166534; font-size:0.72rem; font-weight:700;">â­ Preferred</span>'}
                       </td>
                       <td style="padding:8px 12px;"><span style="color:#16a34a; font-weight:600; font-size:0.78rem;">Active</span></td>
                       <td style="padding:8px 12px; color:var(--text-muted); font-size:0.8rem;">${escapeHTML(d.reason || '-')}</td>
@@ -8004,7 +8004,7 @@ async function openEmployeeRulesModal() {
         <!-- Section 3: Rule Priority & Explanation Box -->
         <div class="alert-info-box" style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px 14px; font-size:0.8rem; color:#334155; line-height:1.5;">
           <div style="font-weight:700; margin-bottom:6px; color:#0f172a; display:flex; align-items:center; gap:6px;">
-            <span>ℹ️</span> Rule Priority &amp; Preference Logic:
+            <span>â„¹ï¸</span> Rule Priority &amp; Preference Logic:
           </div>
           <ol style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px;">
             <li><strong>Date-Specific Priority:</strong> Date-specific rules take absolute priority over recurring weekly rules and base shift settings on the matching calendar day.</li>
@@ -8020,13 +8020,13 @@ async function openEmployeeRulesModal() {
   } catch (err) {
     body.innerHTML = `
       <div style="text-align:center; padding:32px 16px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px;">
-        <div style="font-size:2rem; margin-bottom:8px; color:#ef4444;">⚠️</div>
+        <div style="font-size:2rem; margin-bottom:8px; color:#ef4444;">âš ï¸</div>
         <h4 style="margin:0 0 6px; font-size:1rem; color:#991b1b; font-weight:700;">Failed to Load Shift Rules</h4>
         <p style="color:#b91c1c; font-size:0.85rem; max-width:440px; margin:0 auto 16px;">
           ${escapeHTML(err.message || "An error occurred while fetching your preference rules.")}
         </p>
         <button type="button" class="btn btn-secondary btn-sm" onclick="openEmployeeRulesModal()" style="display:inline-flex; align-items:center; gap:6px;">
-          <span>🔄</span> Retry
+          <span>ðŸ”„</span> Retry
         </button>
       </div>
     `;
@@ -8059,8 +8059,8 @@ function renderWorkspaceLeaveManagementHTML(leaves, roster, empId) {
           <div class="form-group">
             <label for="leaveRequestTypeInput">Request Category <span class="req">*</span></label>
             <select id="leaveRequestTypeInput" style="font-weight:600; padding:8px 10px;">
-              <option value="LEAVE" selected>🗓️ Standard Leave Request</option>
-              <option value="HOLIDAY_OFF">🏖️ Employee Off / Custom Holiday Request</option>
+              <option value="LEAVE" selected>ðŸ—“ï¸ Standard Leave Request</option>
+              <option value="HOLIDAY_OFF">ðŸ–ï¸ Employee Off / Custom Holiday Request</option>
             </select>
             <span style="font-size:0.72rem; color:var(--text-muted); margin-top:3px; display:block;">
               Select whether this is formal leave or an employee-specific custom holiday / off requirement.
@@ -8080,13 +8080,13 @@ function renderWorkspaceLeaveManagementHTML(leaves, roster, empId) {
 
           <!-- Live Duration Preview Box -->
           <div class="duration-preview-box" id="applyDurationPreview" style="display:none;">
-            <span>🗓️ Duration: <strong id="applyDurDaysText">0 days</strong></span>
+            <span>ðŸ—“ï¸ Duration: <strong id="applyDurDaysText">0 days</strong></span>
             <span id="applyDurDatesText" style="font-size:0.78rem; opacity:0.9;"></span>
           </div>
 
           <!-- Live Overlap Warning Box -->
           <div class="alert-info-box" id="applyOverlapAlert" style="display:none; background-color:#fee2e2; border-color:#fca5a5; color:#991b1b;">
-            <strong>⚠️ Overlap Conflict:</strong>
+            <strong>âš ï¸ Overlap Conflict:</strong>
             <span>You already have an active leave request covering these dates.</span>
           </div>
 
@@ -8122,7 +8122,7 @@ function renderWorkspaceLeaveManagementHTML(leaves, roster, empId) {
       <div class="cal-header-bar">
         <div>
           <h3 style="display:flex; align-items:center; gap:8px;">
-            <span>📅</span> Leave Calendar & Scheduled Absence
+            <span>ðŸ“…</span> Leave Calendar & Scheduled Absence
           </h3>
           <span style="font-size:0.76rem; color:var(--text-muted);">Visual monthly breakdown of approved leaves, pending requests, and assigned duties</span>
         </div>
@@ -8181,10 +8181,10 @@ function renderActiveLeavesListHTML(list) {
             actionsHtml = `
               <div class="row-actions" style="justify-content:flex-end;">
                 <button class="btn btn-secondary btn-sm" data-action="open-modify-leave" data-id="${l.id}" title="Shorten or extend leave dates">
-                  ✏️ Modify Dates
+                  âœï¸ Modify Dates
                 </button>
                 <button class="btn btn-danger btn-sm" data-action="open-cancel-leave" data-id="${l.id}" title="Request leave cancellation">
-                  🚫 Cancel
+                  ðŸš« Cancel
                 </button>
               </div>
             `;
@@ -8209,8 +8209,8 @@ function renderActiveLeavesListHTML(list) {
 
           const isHolidayOff = l.requestType === "HOLIDAY_OFF" || (l.reason && l.reason.toLowerCase().includes("holiday"));
           const catTag = isHolidayOff
-            ? `<div style="margin-top:3px;"><span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.68rem; padding:2px 6px; border:1px solid #c7d2fe;">🏖️ Custom Off</span></div>`
-            : `<div style="margin-top:3px;"><span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; font-size:0.68rem; padding:2px 6px;">🗓️ Leave</span></div>`;
+            ? `<div style="margin-top:3px;"><span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.68rem; padding:2px 6px; border:1px solid #c7d2fe;">ðŸ–ï¸ Custom Off</span></div>`
+            : `<div style="margin-top:3px;"><span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; font-size:0.68rem; padding:2px 6px;">ðŸ—“ï¸ Leave</span></div>`;
 
           return `
             <tr>
@@ -8272,7 +8272,7 @@ function renderFullLeaveHistoryTableHTML(list) {
               <td><span class="badge morning">${days} Day(s)</span></td>
               <td>
                 ${(l.requestType === "HOLIDAY_OFF" || (l.reason && l.reason.toLowerCase().includes("holiday")))
-                  ? `<span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.75rem;">🏖️ Custom Off</span>`
+                  ? `<span class="badge" style="background:#e0e7ff; color:#3730a3; font-weight:700; font-size:0.75rem;">ðŸ–ï¸ Custom Off</span>`
                   : `<small style="font-weight:600; color:var(--text-muted);">Personal Leave</small>`}
               </td>
               <td>${escapeHTML(l.reason)}</td>
@@ -8329,12 +8329,12 @@ function renderCalendarGridHTML(leaves, roster) {
 
     let pillsHtml = "";
     if (approvedLeave) {
-      pillsHtml += `<span class="cal-pill leave-approved">🏖️ Leave</span>`;
+      pillsHtml += `<span class="cal-pill leave-approved">ðŸ–ï¸ Leave</span>`;
     } else if (pendingLeave) {
-      pillsHtml += `<span class="cal-pill leave-pending">⏳ Pending</span>`;
+      pillsHtml += `<span class="cal-pill leave-pending">â³ Pending</span>`;
     } else if (duty) {
       if (duty.weeklyOff) {
-        pillsHtml += `<span class="cal-pill shift-off">🛋️ OFF</span>`;
+        pillsHtml += `<span class="cal-pill shift-off">ðŸ›‹ï¸ OFF</span>`;
       } else {
         pillsHtml += `<span class="cal-pill shift-duty">${duty.shiftType}</span>`;
       }
@@ -8395,7 +8395,7 @@ function bindLeaveManagementEvents(empId, leaves, roster) {
         const days = calculateDaysBetween(s, e);
         durPreview.style.display = "flex";
         document.getElementById("applyDurDaysText").textContent = `${days} day${days > 1 ? 's' : ''}`;
-        document.getElementById("applyDurDatesText").textContent = `${formatDate(s)} → ${formatDate(e)}`;
+        document.getElementById("applyDurDatesText").textContent = `${formatDate(s)} â†’ ${formatDate(e)}`;
 
         // Check Overlap
         const hasOverlap = leaves.some(l => 
@@ -8716,7 +8716,7 @@ function renderMyRosterTableHTML(list) {
             </td>
             <td>
               ${hol ? `
-                <span style="font-size:0.85rem; font-weight:600; color:#b45309;">—</span>
+                <span style="font-size:0.85rem; font-weight:600; color:#b45309;">â€”</span>
               ` : `
                 <span style="font-size:0.85rem; font-weight:600; color:var(--text-muted);">${(a.status === 'EMPLOYEE_HOLIDAY' || (a.onLeave && a.leaveReason && a.leaveReason.toLowerCase().includes('holiday'))) ? 'Approved Custom Off' : a.onLeave ? 'Approved Leave' : (getShiftTimingDisplay(a.shiftType) || 'No working hours')}</span>
               `}
@@ -8724,7 +8724,7 @@ function renderMyRosterTableHTML(list) {
             <td>
               ${hol ? `
                 <span class="flag-badge flag-holiday" style="background:#fef3c7; color:#b45309; font-weight:700; border:1px solid #fde68a;">🎉 HOLIDAY${hol.name ? ': ' + escapeHTML(hol.name) : ''}</span>
-              ` : (a.status === 'EMPLOYEE_HOLIDAY' || (a.onLeave && a.leaveReason && a.leaveReason.toLowerCase().includes('holiday'))) ? '<span class="flag-badge flag-holiday" style="background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">🏖️ CUSTOM OFF</span>' : a.onLeave ? '<span class="flag-badge flag-leave">🏖️ LEAVE</span>' : a.weeklyOff ? '<span class="flag-badge flag-weeklyoff">🛋️ WEEKLY OFF</span>' : a.overridden ? '<span class="flag-badge flag-override">⚡ OVERRIDE</span>' : '<span class="flag-badge flag-working">WORKING</span>'}
+              ` : (a.status === 'EMPLOYEE_HOLIDAY' || (a.onLeave && a.leaveReason && a.leaveReason.toLowerCase().includes('holiday'))) ? '<span class="flag-badge flag-holiday" style="background:#e0e7ff; color:#3730a3; font-weight:700; border:1px solid #c7d2fe;">ðŸ–ï¸ CUSTOM OFF</span>' : a.onLeave ? '<span class="flag-badge flag-leave">ðŸ–ï¸ LEAVE</span>' : a.weeklyOff ? '<span class="flag-badge flag-weeklyoff">ðŸ›‹ï¸ WEEKLY OFF</span>' : a.overridden ? '<span class="flag-badge flag-override">âš¡ OVERRIDE</span>' : '<span class="flag-badge flag-working">WORKING</span>'}
             </td>
           </tr>
         `;
@@ -8748,7 +8748,7 @@ async function renderEmployeeRosterDetailView() {
   if (!empId) {
     container.innerHTML = `
       <div class="empty-state-box" style="padding:40px 20px;">
-        <div class="empty-state-icon">👥</div>
+        <div class="empty-state-icon">ðŸ‘¥</div>
         <h3>No employee selected</h3>
         <p style="color:var(--text-muted); margin-bottom:16px;">Please select an employee from Employee Management to view their roster schedule.</p>
         <button class="btn btn-primary btn-sm" onclick="navigateTo('employees')">&larr; Back to Employees</button>
@@ -8838,10 +8838,10 @@ async function renderEmployeeRosterDetailView() {
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" id="detailOpenPrefBtn" title="View and edit shift preferences for this employee">
-            ⚙️ Shift Preferences
+            âš™ï¸ Shift Preferences
           </button>
           <button class="btn btn-secondary btn-sm" id="detailEditEmployeeBtn" title="Edit employee profile">
-            ✏️ Edit Employee
+            âœï¸ Edit Employee
           </button>
           <button class="btn btn-ghost btn-sm" id="backToEmployeesBtn" title="Return to Employee Directory">
             &larr; Back to Employees
@@ -8860,7 +8860,7 @@ async function renderEmployeeRosterDetailView() {
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
             <button class="btn btn-secondary btn-sm" id="rosterRefreshBtn" title="Refresh Schedule" style="padding:5px 10px;">
-              🔄 Refresh
+              ðŸ”„ Refresh
             </button>
           </div>
         </div>
@@ -8883,24 +8883,24 @@ async function renderEmployeeRosterDetailView() {
             ${weekMode !== 'all' ? `
               <div class="roster-nav-controls">
                 <button class="btn btn-secondary btn-sm" id="empDetailPrevWeekBtn" title="Previous 7 Days" style="padding:4px 9px; font-weight:bold;">
-                  ‹
+                  â€¹
                 </button>
                 ${weekMode === 'selected' ? `
                   <select id="empDetailWeekSelectDropdown" class="form-control" style="font-size:0.84rem; font-weight:600; padding:4px 8px; border-radius:6px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-main); max-width:240px;">
                     ${dropdownWeeks.map(w => `
                       <option value="${w.key}" ${w.key === activeWeekKey ? 'selected' : ''}>
-                        ${w.label} ${w.isCurrent ? '• Current' : ''}
+                        ${w.label} ${w.isCurrent ? 'â€¢ Current' : ''}
                       </option>
                     `).join('')}
                   </select>
                 ` : `
                   <span style="font-size:0.84rem; font-weight:700; color:var(--text-main); padding:4px 10px; background:var(--bg-card); border-radius:6px; border:1px solid var(--border-color); display:inline-flex; align-items:center; gap:6px;">
-                    <span>📅 ${activeWeekLabel}</span>
+                    <span>ðŸ“… ${activeWeekLabel}</span>
                     ${activeWeekIsCurrent ? '<span class="badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.7rem; font-weight:700;">Current Week</span>' : ''}
                   </span>
                 `}
                 <button class="btn btn-secondary btn-sm" id="empDetailNextWeekBtn" title="Next 7 Days" style="padding:4px 9px; font-weight:bold;">
-                  ›
+                  â€º
                 </button>
               </div>
             ` : ''}
@@ -8909,11 +8909,11 @@ async function renderEmployeeRosterDetailView() {
           <!-- Inline Summary Strip -->
           <div class="roster-summary-inline">
             <span class="summary-item">Working <strong style="color:var(--success, #16a34a);">${summary.working}</strong></span>
-            <span class="summary-dot">•</span>
+            <span class="summary-dot">â€¢</span>
             <span class="summary-item">Leave <strong style="color:var(--warning, #d97706);">${summary.leave}</strong></span>
-            <span class="summary-dot">•</span>
+            <span class="summary-dot">â€¢</span>
             <span class="summary-item">Holiday <strong style="color:#b45309;">${summary.holiday}</strong></span>
-            <span class="summary-dot">•</span>
+            <span class="summary-dot">â€¢</span>
             <span class="summary-item">Weekly Off <strong style="color:var(--text-main);">${summary.off}</strong></span>
           </div>
         </div>
@@ -8941,10 +8941,10 @@ async function renderEmployeeRosterDetailView() {
             <span style="font-size:0.78rem; font-weight:700; color:var(--text-muted);">View:</span>
             <div class="btn-group" role="group" aria-label="Employee Roster View Mode">
               <button class="btn btn-sm ${viewMode === 'table' ? 'btn-primary' : 'btn-secondary'}" id="empDetailToggleTableViewBtn" title="List View">
-                📋 List
+                ðŸ“‹ List
               </button>
               <button class="btn btn-sm ${viewMode === 'calendar' ? 'btn-primary' : 'btn-secondary'}" id="empDetailToggleCalendarViewBtn" title="Calendar View">
-                📅 Calendar
+                ðŸ“… Calendar
               </button>
             </div>
           </div>
@@ -8957,7 +8957,7 @@ async function renderEmployeeRosterDetailView() {
               if (!publishedWeeks.length) {
                 return `
                   <div class="empty-state-box" style="padding:40px 20px;">
-                    <div class="empty-state-icon" style="font-size:2.5rem;">📅</div>
+                    <div class="empty-state-icon" style="font-size:2.5rem;">ðŸ“…</div>
                     <h3>No published roster records found</h3>
                     <p style="color:var(--text-muted); max-width:400px; margin:8px auto;">This employee does not have any published shifts in the system yet.</p>
                   </div>
@@ -8972,7 +8972,7 @@ async function renderEmployeeRosterDetailView() {
                       <div class="roster-week-group">
                         <div class="roster-week-group-header">
                           <div style="display:flex; align-items:center; gap:8px;">
-                            <span>📅 ${w.label}</span>
+                            <span>ðŸ“… ${w.label}</span>
                             ${w.isCurrent ? '<span class="badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.7rem; font-weight:700;">Current Week</span>' : ''}
                           </div>
                           <span style="font-size:0.76rem; color:var(--text-muted); font-weight:600;">7 Days Scheduled</span>
@@ -8992,7 +8992,7 @@ async function renderEmployeeRosterDetailView() {
               const firstPublishedWeek = (availableWeeks || []).find(w => w.assignments && w.assignments.length > 0);
               return `
                 <div class="empty-state-box" style="padding:40px 20px;">
-                  <div class="empty-state-icon" style="font-size:2.5rem;">📅</div>
+                  <div class="empty-state-icon" style="font-size:2.5rem;">ðŸ“…</div>
                   <h3 style="margin-top:10px;">${activeWeekIsCurrent ? 'No roster available for the current week.' : 'No roster available for this week.'}</h3>
                   <p style="color:var(--text-muted); max-width:440px; margin:8px auto 16px;">
                     Roster assignments for ${escapeHTML(employee.firstName)} have not been generated or published for ${activeWeek ? activeWeek.label : 'this period'}.
@@ -9144,7 +9144,7 @@ async function renderEmployeePreferenceDetailView() {
   if (!empId) {
     container.innerHTML = `
       <div class="empty-state-box" style="padding:40px 20px;">
-        <div class="empty-state-icon">👥</div>
+        <div class="empty-state-icon">ðŸ‘¥</div>
         <h3>No employee selected</h3>
         <p style="color:var(--text-muted); margin-bottom:16px;">Please select an employee from Employee Management to configure their shift preferences.</p>
         <button class="btn btn-primary btn-sm" onclick="navigateTo('employees')">&larr; Back to Employees</button>
@@ -9206,10 +9206,10 @@ async function renderEmployeePreferenceDetailView() {
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" id="prefDetailViewRosterBtn" title="View this employee's current roster schedule">
-            📅 View Roster
+            ðŸ“… View Roster
           </button>
           <button class="btn btn-secondary btn-sm" id="prefDetailEditEmployeeBtn" title="Edit employee profile">
-            ✏️ Edit Employee
+            âœï¸ Edit Employee
           </button>
           <button class="btn btn-ghost btn-sm" id="prefBackToEmployeesBtn" title="Return to Employee Directory">
             &larr; Back to Employees
@@ -9504,10 +9504,10 @@ async function renderEmployeePreferenceDetailView() {
             <div style="min-width:160px;">
               <label for="recurringShiftSelect" style="font-size:0.8rem; font-weight:600; display:block; margin-bottom:4px;">Shift <span class="req">*</span></label>
               <select id="recurringShiftSelect" class="form-control" required style="width:100%; padding:7px 10px; font-size:0.88rem; font-weight:600; border-radius:6px;">
-                <option value="MORNING">Morning (07:00 – 15:30)</option>
-                <option value="GENERAL" selected>General (09:30 – 18:00)</option>
-                <option value="EVENING">Evening (14:00 – 22:30)</option>
-                <option value="NIGHT">Night (22:00 – 07:00)</option>
+                <option value="MORNING">Morning (07:00 â€“ 15:30)</option>
+                <option value="GENERAL" selected>General (09:30 â€“ 18:00)</option>
+                <option value="EVENING">Evening (14:00 â€“ 22:30)</option>
+                <option value="NIGHT">Night (22:00 â€“ 07:00)</option>
                 <option value="OFF">Weekly OFF</option>
               </select>
             </div>
@@ -9570,7 +9570,7 @@ async function renderEmployeePreferenceDetailView() {
                             <span class="badge-dot"></span> ${rule.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td style="color:var(--text-muted); font-size:0.82rem;">${escapeHTML(rule.reason || '—')}</td>
+                        <td style="color:var(--text-muted); font-size:0.82rem;">${escapeHTML(rule.reason || 'â€”')}</td>
                         <td style="text-align:right;">
                           <button type="button" class="btn btn-secondary btn-xs" data-edit-day="${d.key}" data-rule-id="${rule.id}" data-shift="${rule.shiftType}" data-pref-type="${rule.preferenceType || 'PREFERRED'}" data-active="${rule.active}" data-reason="${escapeHTML(rule.reason || '')}" style="padding:3px 8px; margin-right:4px;">
                             Edit
@@ -9756,10 +9756,10 @@ async function renderEmployeePreferenceDetailView() {
             <div>
               <label style="font-size:0.8rem; font-weight:600; display:block; margin-bottom:4px;">Shift <span class="req">*</span></label>
               <select id="prefDetailShiftSelect" class="form-control" required style="padding:6px 10px; font-size:0.88rem;">
-                <option value="MORNING">Morning (07:00 – 15:30)</option>
-                <option value="GENERAL">General (09:30 – 18:00)</option>
-                <option value="EVENING">Evening (14:00 – 22:30)</option>
-                <option value="NIGHT">Night (22:00 – 07:00)</option>
+                <option value="MORNING">Morning (07:00 â€“ 15:30)</option>
+                <option value="GENERAL">General (09:30 â€“ 18:00)</option>
+                <option value="EVENING">Evening (14:00 â€“ 22:30)</option>
+                <option value="NIGHT">Night (22:00 â€“ 07:00)</option>
               </select>
             </div>
             <div>
@@ -10391,7 +10391,7 @@ async function handleSaveEmployee(e) {
           body: { preferredShift: selectedPref }
         });
       }
-      toast(`✓ Employee ${created && created.employeeCode ? created.employeeCode : ''} created successfully`, "success");
+      toast(`âœ“ Employee ${created && created.employeeCode ? created.employeeCode : ''} created successfully`, "success");
     }
     closeModal("employeeModal");
     await renderEmployeesView();
@@ -10415,7 +10415,7 @@ function renderCoverageBanner(currentCycle) {
     return `
       <div style="margin:12px 20px; padding:12px 18px; background-color:rgba(234, 179, 8, 0.1); border:1px solid rgba(234, 179, 8, 0.35); border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
-          <span style="font-size:1.4rem;">⚠️</span>
+          <span style="font-size:1.4rem;">âš ï¸</span>
           <div>
             <strong style="color:#d97706; font-size:0.92rem;">
               Operational Coverage Shortage: ${opShortage} position${opShortage > 1 ? 's' : ''} uncovered
@@ -10426,7 +10426,7 @@ function renderCoverageBanner(currentCycle) {
           </div>
         </div>
         <button class="btn btn-secondary btn-sm" id="viewFeasibilityDetailsBtn" style="font-weight:700; border-color:#d97706; color:#d97706;">
-          📊 View Feasibility Breakdown
+          ðŸ“Š View Feasibility Breakdown
         </button>
       </div>
     `;
@@ -10434,10 +10434,10 @@ function renderCoverageBanner(currentCycle) {
     return `
       <div style="margin:12px 20px; padding:12px 18px; background-color:rgba(59, 130, 246, 0.08); border:1px solid rgba(59, 130, 246, 0.25); border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
-          <span style="font-size:1.3rem;">ℹ️</span>
+          <span style="font-size:1.3rem;">â„¹ï¸</span>
           <div>
             <strong style="color:var(--primary); font-size:0.92rem;">
-              ✓ All 4 Shift Types Fully Staffed (0 Operational Shortage)
+              âœ“ All 4 Shift Types Fully Staffed (0 Operational Shortage)
             </strong>
             <span style="display:block; font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
               Configured Demand: ${cfgDemand} &bull; Active Workforce Capacity: ${wfCap} (6 working + 1 non-working/day) &bull; Staffed: ${assigned} &bull; Configured demand exceeds workforce capacity.
@@ -10445,7 +10445,7 @@ function renderCoverageBanner(currentCycle) {
           </div>
         </div>
         <button class="btn btn-secondary btn-sm" id="viewFeasibilityDetailsBtn" style="font-weight:700;">
-          📊 View Feasibility Breakdown
+          ðŸ“Š View Feasibility Breakdown
         </button>
       </div>
     `;
@@ -10453,7 +10453,7 @@ function renderCoverageBanner(currentCycle) {
     return `
       <div style="margin:10px 20px; padding:8px 16px; background-color:rgba(34, 197, 94, 0.08); border:1px solid rgba(34, 197, 94, 0.25); border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
         <span style="color:#16a34a; font-size:0.82rem; font-weight:700; display:flex; align-items:center; gap:6px;">
-          <span>✓</span> 100% Target Capacity Staffed (${assigned}/${cfgDemand} positions staffed)
+          <span>âœ“</span> 100% Target Capacity Staffed (${assigned}/${cfgDemand} positions staffed)
         </span>
         <button class="btn btn-ghost btn-sm" id="viewFeasibilityDetailsBtn" style="font-size:0.76rem; color:var(--text-muted);">
           View Details &rarr;
@@ -10499,7 +10499,7 @@ function openFeasibilityModal(cycle) {
       <div class="stat-card" style="flex:1; min-width:130px; padding:10px 14px; border-left:3px solid ${opShortage > 0 ? '#d97706' : '#16a34a'}; background-color:var(--bg-app);">
         <span style="font-size:0.72rem; color:var(--text-muted); font-weight:700;">Operational Shortage</span>
         <h3 style="font-size:1.25rem; margin-top:2px; color:${opShortage > 0 ? '#d97706' : '#16a34a'};">${opShortage}</h3>
-        <span style="font-size:0.68rem; color:var(--text-muted);">${opShortage === 0 ? '✓ Zero Shortage' : 'Safety-limited'}</span>
+        <span style="font-size:0.68rem; color:var(--text-muted);">${opShortage === 0 ? 'âœ“ Zero Shortage' : 'Safety-limited'}</span>
       </div>
     </div>
 
@@ -10531,7 +10531,7 @@ function openFeasibilityModal(cycle) {
                 </span>
               </td>
               <td style="color:${s.operationalShortage > 0 ? 'var(--text-main)' : 'var(--text-muted)'}; font-size:0.76rem;">
-                ${s.reason || '✓ Fully staffed within safety rules'}
+                ${s.reason || 'âœ“ Fully staffed within safety rules'}
               </td>
             </tr>
           `).join("")}
@@ -10825,7 +10825,7 @@ function previewCandidateRoster(candidateId) {
   const title = document.getElementById("previewCandidateTitle");
   const wrapper = document.getElementById("candidatePreviewGridWrapper");
 
-  if (title) title.innerText = `${c.label} — Full Weekly Grid`;
+  if (title) title.innerText = `${c.label} â€” Full Weekly Grid`;
   if (wrapper && c.roster.assignments) {
     const assignments = c.roster.assignments;
     const dates = [...new Set(assignments.map(a => a.rosterDate))].sort();
@@ -11249,7 +11249,7 @@ function renderDashboardEmployeeTableHTML(employees) {
               </td>
               <td>
                 <span class="staff-chip ${emp.gender === 'FEMALE' ? 'female' : ''}" style="font-size:0.72rem;">
-                  <span class="chip-gender">${emp.gender === 'FEMALE' ? '♀ Female' : '♂ Male'}</span>
+                  <span class="chip-gender">${emp.gender === 'FEMALE' ? 'â™€ Female' : 'â™‚ Male'}</span>
                 </span>
               </td>
               ${schedule.map(s => {
@@ -11282,9 +11282,9 @@ function renderDashboardEmployeeTableHTML(employees) {
 function renderStaffChip(s) {
   return `
     <span class="staff-chip ${s.gender === 'FEMALE' ? 'female' : ''} ${s.overridden ? 'overridden' : ''}" title="${s.employeeCode} - ${s.gender}${s.overridden ? ' (Manual Override)' : ''}">
-      <span class="chip-gender">${s.gender === 'FEMALE' ? '♀' : '♂'}</span>
+      <span class="chip-gender">${s.gender === 'FEMALE' ? 'â™€' : 'â™‚'}</span>
       <span>${s.employeeName}</span>
-      ${s.overridden ? '<span style="color:#b45309; font-size:0.65rem;" title="Manual Override">⚡</span>' : ''}
+      ${s.overridden ? '<span style="color:#b45309; font-size:0.65rem;" title="Manual Override">âš¡</span>' : ''}
     </span>
   `;
 }
@@ -11476,7 +11476,7 @@ async function renderHealthView() {
       container.innerHTML = `
         <div class="card">
           <div class="empty-state-box">
-            <div class="empty-state-icon">🩺</div>
+            <div class="empty-state-icon">ðŸ©º</div>
             <h3>No Roster Cycles Available</h3>
             <p>Generate a weekly roster to inspect health rules and conflict reports.</p>
           </div>
@@ -11517,33 +11517,33 @@ async function renderHealthView() {
               ${currentCycle.classification || 'CYCLE'}
             </span>
             <span class="roster-lifecycle-badge badge-${(currentCycle.source === 'AUTOMATIC' || currentCycle.generationMode === 'AUTOMATIC') ? 'automatic' : 'manual'}">
-              ${(currentCycle.source === 'AUTOMATIC' || currentCycle.generationMode === 'AUTOMATIC') ? '⚡ AUTOMATIC' : '👤 MANUAL'}
+              ${(currentCycle.source === 'AUTOMATIC' || currentCycle.generationMode === 'AUTOMATIC') ? 'âš¡ AUTOMATIC' : 'ðŸ‘¤ MANUAL'}
             </span>
             <span class="roster-lifecycle-badge badge-${status.toLowerCase()}">
-              ${isLocked ? '🔒 ' : isPublished ? '📢 ' : '⚙️ '}${status}
+              ${isLocked ? 'ðŸ”’ ' : isPublished ? 'ðŸ“¢ ' : 'âš™ï¸ '}${status}
             </span>
           </div>
 
           <div class="filter-group" style="flex-wrap:wrap; gap:8px;">
             <button class="btn btn-secondary btn-sm" id="healthRefreshBtn" title="Re-evaluate health constraints">
-              🔄 Re-evaluate Health
+              ðŸ”„ Re-evaluate Health
             </button>
             <button class="btn btn-secondary btn-sm" id="healthViewRosterBtn" title="View Weekly Roster">
-              📅 View Roster Schedule
+              ðŸ“… View Roster Schedule
             </button>
             ${!isLocked && !isPublished ? `
               <button class="btn ${isReady ? 'btn-primary' : 'btn-secondary'} btn-sm" id="healthPublishBtn" title="${isReady ? 'Publish Roster' : 'Resolve critical conflicts before publishing'}">
-                📢 Publish Roster
+                ðŸ“¢ Publish Roster
               </button>
             ` : ''}
             ${isPublished ? `
               <button class="btn btn-secondary btn-sm" id="healthLockBtn" style="border-color:#f59e0b; color:#b45309;">
-                🔒 Lock Roster
+                ðŸ”’ Lock Roster
               </button>
             ` : ''}
             ${isLocked ? `
               <button class="btn btn-warning btn-sm" id="healthUnlockBtn">
-                🔓 Unlock Roster
+                ðŸ”“ Unlock Roster
               </button>
             ` : ''}
           </div>
@@ -11553,7 +11553,7 @@ async function renderHealthView() {
           <!-- Overall Readiness Status Banner -->
           <div class="health-readiness-banner ${isReady ? 'banner-ready' : 'banner-not-ready'}">
             <div class="health-banner-left">
-              <div class="health-status-icon">${isReady ? '✅' : '⛔'}</div>
+              <div class="health-status-icon">${isReady ? 'âœ…' : 'â›”'}</div>
               <div>
                 <h2>${isReady ? 'Ready for Publishing' : 'Not Ready to Publish'}</h2>
                 <p>${health.readinessMessage || (isReady ? 'All critical operational and safety constraints are satisfied.' : 'Critical conflicts detected that must be resolved before publishing.')}</p>
@@ -11776,7 +11776,7 @@ async function renderAuditView() {
             </span>
           </div>
           <button class="btn btn-secondary btn-sm" id="auditRefreshBtn">
-            🔄 Refresh Logs
+            ðŸ”„ Refresh Logs
           </button>
         </div>
 
@@ -11826,7 +11826,7 @@ async function renderAuditView() {
 
           <div class="form-group" style="align-self:flex-end;">
             <button class="btn btn-primary btn-block btn-sm" id="auditSearchBtn">
-              🔍 Filter Audit Logs
+              ðŸ” Filter Audit Logs
             </button>
           </div>
         </div>
@@ -11873,7 +11873,7 @@ async function searchAuditLogs() {
 
 function renderAuditTableHTML(logs) {
   if (!logs || !logs.length) {
-    return `<div class="empty-state-box"><div class="empty-state-icon">📋</div><h3>No Audit Records Found</h3><p>No audit trail records match the specified search filters.</p></div>`;
+    return `<div class="empty-state-box"><div class="empty-state-icon">ðŸ“‹</div><h3>No Audit Records Found</h3><p>No audit trail records match the specified search filters.</p></div>`;
   }
 
   return `
@@ -12017,7 +12017,7 @@ async function renderUnifiedApprovalsView() {
             ${totalCount} Pending Action${totalCount === 1 ? '' : 's'}
           </span>
           <button class="btn btn-secondary btn-sm" id="refreshUnifiedApprovalsBtn" title="Re-sync pending requests">
-            <span>🔄 Refresh</span>
+            <span>ðŸ”„ Refresh</span>
           </button>
         </div>
       </div>
@@ -12027,7 +12027,7 @@ async function renderUnifiedApprovalsView() {
         <div class="approval-category-card ${state.activeApprovalCategory === 'profile' ? 'expanded' : ''}" id="approvalCard_profile">
           <div class="approval-category-header" onclick="toggleApprovalCategory('profile')">
             <div class="approval-category-left">
-              <div class="approval-category-icon">👤</div>
+              <div class="approval-category-icon">ðŸ‘¤</div>
               <div class="approval-category-title-group">
                 <h3>Profile Change Requests</h3>
                 <p>Employee name, contact, email, and personal record update requests</p>
@@ -12047,7 +12047,7 @@ async function renderUnifiedApprovalsView() {
         <div class="approval-category-card ${state.activeApprovalCategory === 'leaves' ? 'expanded' : ''}" id="approvalCard_leaves">
           <div class="approval-category-header" onclick="toggleApprovalCategory('leaves')">
             <div class="approval-category-left">
-              <div class="approval-category-icon leave-icon">📅</div>
+              <div class="approval-category-icon leave-icon">ðŸ“…</div>
               <div class="approval-category-title-group">
                 <h3>Leave Requests</h3>
                 <p>New leave applications, schedule modifications, and cancellation requests</p>
@@ -12067,7 +12067,7 @@ async function renderUnifiedApprovalsView() {
         <div class="approval-category-card ${state.activeApprovalCategory === 'preferences' ? 'expanded' : ''}" id="approvalCard_preferences">
           <div class="approval-category-header" onclick="toggleApprovalCategory('preferences')">
             <div class="approval-category-left">
-              <div class="approval-category-icon pref-icon">⚙️</div>
+              <div class="approval-category-icon pref-icon">âš™ï¸</div>
               <div class="approval-category-title-group">
                 <h3>Shift Preference Requests</h3>
                 <p>Employee shift timings, preferred days off, and availability constraints</p>
@@ -12093,7 +12093,7 @@ async function renderUnifiedApprovalsView() {
   } catch (err) {
     container.innerHTML = `
       <div class="empty-state-box" style="padding:48px 20px;">
-        <div class="empty-state-icon" style="color:var(--danger);">⚠️</div>
+        <div class="empty-state-icon" style="color:var(--danger);">âš ï¸</div>
         <h3>Failed to Load Approvals</h3>
         <p class="text-muted">${escapeHTML(err.message || String(err))}</p>
         <button class="btn btn-primary btn-sm" onclick="renderUnifiedApprovalsView()" style="margin-top:12px;">Try Again</button>
@@ -12106,7 +12106,7 @@ function renderProfileApprovalsCategoryBody(requests) {
   if (!requests || requests.length === 0) {
     return `
       <div class="empty-state-box" style="padding:30px 10px;">
-        <div class="empty-state-icon" style="font-size:1.8rem;">✅</div>
+        <div class="empty-state-icon" style="font-size:1.8rem;">âœ…</div>
         <p style="margin-top:6px; color:var(--text-muted);">No pending profile change requests</p>
       </div>
     `;
@@ -12153,7 +12153,7 @@ function renderProfileApprovalsCategoryBody(requests) {
                   <div style="font-size:0.82rem; margin-bottom:2px;">
                     <strong>${escapeHTML(fieldLabel)}:</strong> 
                     <span class="badge" style="background:#fee2e2; color:#991b1b; text-decoration:line-through;">${escapeHTML(String(oldVal || '-'))}</span>
-                    ➜ 
+                    âžœ 
                     <span class="badge" style="background:#dcfce7; color:#166534; font-weight:700;">${escapeHTML(String(newVal || '-'))}</span>
                   </div>
                 </td>
@@ -12181,7 +12181,7 @@ function renderLeaveApprovalsCategoryBody(leaves) {
   if (!leaves || leaves.length === 0) {
     return `
       <div class="empty-state-box" style="padding:30px 10px;">
-        <div class="empty-state-icon" style="font-size:1.8rem;">✅</div>
+        <div class="empty-state-icon" style="font-size:1.8rem;">âœ…</div>
         <p style="margin-top:6px; color:var(--text-muted);">No pending leave requests</p>
       </div>
     `;
@@ -12221,7 +12221,7 @@ function renderLeaveApprovalsCategoryBody(leaves) {
                   </span>
                 </td>
                 <td style="font-weight:600; white-space:nowrap;">
-                  ${formatDate(l.startDate)} ➜ ${formatDate(l.endDate)}
+                  ${formatDate(l.startDate)} âžœ ${formatDate(l.endDate)}
                 </td>
                 <td><strong>${l.daysCount || l.durationDays || '-'}</strong></td>
                 <td style="max-width:240px; font-size:0.82rem;">${escapeHTML(l.reason || '-')}</td>
@@ -12248,7 +12248,7 @@ function renderPreferenceApprovalsCategoryBody(prefs) {
   if (!prefs || prefs.length === 0) {
     return `
       <div class="empty-state-box" style="padding:30px 10px;">
-        <div class="empty-state-icon" style="font-size:1.8rem;">✅</div>
+        <div class="empty-state-icon" style="font-size:1.8rem;">âœ…</div>
         <p style="margin-top:6px; color:var(--text-muted);">No pending shift preference requests</p>
       </div>
     `;
@@ -12501,7 +12501,7 @@ async function renderProfileApprovalsView() {
               ${state.pendingProfileChangesCount} Pending Request${state.pendingProfileChangesCount === 1 ? '' : 's'}
             </span>
             <button class="btn btn-secondary btn-sm" id="refreshProfileApprovalsBtn">
-              <span>🔄 Refresh</span>
+              <span>ðŸ”„ Refresh</span>
             </button>
           </div>
         </div>
@@ -12516,7 +12516,7 @@ async function renderProfileApprovalsView() {
         <div class="table-wrap">
           ${!state.pendingProfileChanges.length ? `
             <div class="empty-state-box" style="padding:48px 20px;">
-              <div class="empty-state-icon" style="font-size:2.4rem;">✅</div>
+              <div class="empty-state-icon" style="font-size:2.4rem;">âœ…</div>
               <h3 style="margin-top:8px;">No Pending Profile Approvals</h3>
               <p style="color:var(--text-muted); font-size:0.88rem;">All employee profile change requests have been reviewed and processed.</p>
             </div>
@@ -12552,10 +12552,10 @@ async function renderProfileApprovalsView() {
                       <td style="text-align:right;">
                         <div style="display:flex; justify-content:flex-end; gap:6px;">
                           <button class="btn btn-primary btn-xs" data-approve-pcr="${r.id}" data-emp-name="${escapeHTML(r.employeeName || '')}" data-field="${r.fieldName}" data-old="${escapeHTML(r.currentValue || '')}" data-new="${escapeHTML(r.requestedValue)}">
-                            ✓ Approve
+                            âœ“ Approve
                           </button>
                           <button class="btn btn-danger btn-xs" data-reject-pcr="${r.id}" data-emp-name="${escapeHTML(r.employeeName || '')}" data-field="${r.fieldName}" data-old="${escapeHTML(r.currentValue || '')}" data-new="${escapeHTML(r.requestedValue)}">
-                            ✕ Reject
+                            âœ• Reject
                           </button>
                         </div>
                       </td>
@@ -12600,10 +12600,10 @@ async function renderProfileApprovalsView() {
     container.innerHTML = `
       <div class="card">
         <div class="empty-state-box">
-          <div class="empty-state-icon" style="color:var(--danger)">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger)">âš ï¸</div>
           <h3 style="color:var(--danger)">Unable to load profile approvals</h3>
           <p>${escapeHTML(err.message)}</p>
-          <button class="btn btn-secondary btn-sm" onclick="renderProfileApprovalsView()">🔄 Retry</button>
+          <button class="btn btn-secondary btn-sm" onclick="renderProfileApprovalsView()">ðŸ”„ Retry</button>
         </div>
       </div>
     `;
@@ -12647,9 +12647,7 @@ function initRealtimeNotificationStream() {
         const notif = JSON.parse(event.data);
 
         // 1. Play subtle toast alert
-        if (typeof showToast === "function") {
-          showToast(notif.title || "New Notification", notif.message || "", "info");
-        }
+        toast((notif.title || "New Notification") + (notif.message ? ": " + notif.message : ""), "info");
 
         // 2. Refresh unread count in header/sidebar/dashboard
         fetchUnreadNotifCount();
@@ -12770,14 +12768,14 @@ function renderNotificationList(notifs) {
 
   container.innerHTML = notifs.map(n => {
     let iconClass = "shift";
-    let iconChar = "🔔";
-    if (n.type === "ROSTER_PUBLISHED") { iconClass = "published"; iconChar = "📢"; }
-    else if (n.type === "ROSTER_LOCKED" || n.type === "ROSTER_UNLOCKED") { iconClass = "locked"; iconChar = "🔒"; }
-    else if (n.type === "ADMIN_ALERT" || n.type === "CRITICAL_CONFLICT" || n.type === "ROSTER_VALIDATION_ALERT") { iconClass = "alert"; iconChar = "⚠️"; }
-    else if (n.type === "LEAVE_DECISION" || n.type === "LEAVE_REQUEST") { iconClass = "leave"; iconChar = "📋"; }
-    else if (n.type === "PROFILE_CHANGE_REQUESTED" || n.type === "PROFILE_CHANGE_DECISION") { iconClass = "profile"; iconChar = "👤"; }
-    else if (n.type === "HANDOVER_CREATED" || n.type === "HANDOVER_ASSIGNED") { iconClass = "handover"; iconChar = "🤝"; }
-    else if (n.type === "PREFERENCE_SUBMITTED" || n.type === "PREFERENCE_DECISION") { iconClass = "preference"; iconChar = "⭐"; }
+    let iconChar = "ðŸ””";
+    if (n.type === "ROSTER_PUBLISHED") { iconClass = "published"; iconChar = "ðŸ“¢"; }
+    else if (n.type === "ROSTER_LOCKED" || n.type === "ROSTER_UNLOCKED") { iconClass = "locked"; iconChar = "ðŸ”’"; }
+    else if (n.type === "ADMIN_ALERT" || n.type === "CRITICAL_CONFLICT" || n.type === "ROSTER_VALIDATION_ALERT") { iconClass = "alert"; iconChar = "âš ï¸"; }
+    else if (n.type === "LEAVE_DECISION" || n.type === "LEAVE_REQUEST") { iconClass = "leave"; iconChar = "ðŸ“‹"; }
+    else if (n.type === "PROFILE_CHANGE_REQUESTED" || n.type === "PROFILE_CHANGE_DECISION") { iconClass = "profile"; iconChar = "ðŸ‘¤"; }
+    else if (n.type === "HANDOVER_CREATED" || n.type === "HANDOVER_ASSIGNED") { iconClass = "handover"; iconChar = "ðŸ¤"; }
+    else if (n.type === "PREFERENCE_SUBMITTED" || n.type === "PREFERENCE_DECISION") { iconClass = "preference"; iconChar = "â­"; }
 
     return `
       <div class="notif-item ${!n.readStatus ? 'unread' : ''}" data-id="${n.id}" data-page="${n.linkPage || ''}" data-linkid="${n.linkId || ''}" style="cursor:pointer;">
@@ -13153,7 +13151,7 @@ function openAdminProfileDecisionModal({ id, approve, employeeName, fieldName, o
   document.getElementById("adminPcrRemarks").value = "";
 
   const title = approve ? "Approve Profile Change Request" : "Reject Profile Change Request";
-  const icon = approve ? "✅" : "🚫";
+  const icon = approve ? "âœ…" : "ðŸš«";
   const btnText = approve ? "Confirm Approval" : "Confirm Rejection";
   const submitBtn = document.getElementById("submitAdminPcrBtn");
 
@@ -13332,7 +13330,7 @@ function toast(message, type = "info") {
   const t = document.createElement("div");
   t.className = `toast ${type}`;
   t.innerHTML = `
-    <span>${type === 'success' ? '✅' : type === 'error' ? '⚠️' : 'ℹ️'}</span>
+    <span>${type === 'success' ? 'âœ…' : type === 'error' ? 'âš ï¸' : 'â„¹ï¸'}</span>
     <span>${message}</span>
   `;
 
@@ -13396,7 +13394,7 @@ async function openWhyThisShiftModal(assignmentId, cycleId) {
     const data = await apiRequest(url);
 
     if (subTitle) {
-      subTitle.textContent = `${data.employeeName} (${data.employeeCode}) — ${data.dayOfWeek}, ${formatDate(data.rosterDate)}`;
+      subTitle.textContent = `${data.employeeName} (${data.employeeCode}) â€” ${data.dayOfWeek}, ${formatDate(data.rosterDate)}`;
     }
 
     const isOverridden = data.overridden;
@@ -13415,7 +13413,7 @@ async function openWhyThisShiftModal(assignmentId, cycleId) {
             <strong style="font-size:1rem; color:var(--text-main);">${escapeHTML(data.shiftName)}</strong>
           </div>
           <span style="font-size:0.78rem; color:var(--text-muted); margin-top:3px; display:block;">
-            🕒 <strong>${escapeHTML(shiftTiming)}</strong>
+            ðŸ•’ <strong>${escapeHTML(shiftTiming)}</strong>
           </span>
         </div>
         <div style="text-align:right;">
@@ -13429,7 +13427,7 @@ async function openWhyThisShiftModal(assignmentId, cycleId) {
       <!-- Prominent Admin Override or Optimization Header if Applicable -->
       ${isOverridden ? `
         <div class="why-shift-reason-item override" style="border-left-width:6px;">
-          <div class="why-shift-icon" style="color:#2563eb;">🔒</div>
+          <div class="why-shift-icon" style="color:#2563eb;">ðŸ”’</div>
           <div>
             <div class="why-shift-title" style="color:#1d4ed8; font-size:0.95rem;">ADMIN OVERRIDE DECISION</div>
             <div class="why-shift-desc" style="color:#1e40af; font-weight:600;">
@@ -13441,7 +13439,7 @@ async function openWhyThisShiftModal(assignmentId, cycleId) {
 
       ${isOptimized && !isOverridden ? `
         <div class="why-shift-reason-item optimized" style="border-left-width:6px;">
-          <div class="why-shift-icon" style="color:#9333ea;">⚙️</div>
+          <div class="why-shift-icon" style="color:#9333ea;">âš™ï¸</div>
           <div>
             <div class="why-shift-title" style="color:#7e22ce; font-size:0.95rem;">OPTIMIZED ASSIGNMENT</div>
             <div class="why-shift-desc" style="color:#6b21a8; font-weight:600;">
@@ -13459,7 +13457,7 @@ async function openWhyThisShiftModal(assignmentId, cycleId) {
         <div class="why-shift-reasons-list">
           ${(data.reasons || []).map(r => {
             const statusClass = (r.status || 'positive').toLowerCase();
-            const icon = r.icon || '✓';
+            const icon = r.icon || 'âœ“';
             return `
               <div class="why-shift-reason-item ${statusClass}">
                 <div class="why-shift-icon">${icon}</div>
@@ -13477,7 +13475,7 @@ async function openWhyThisShiftModal(assignmentId, cycleId) {
       ${data.adminDetails ? `
         <div class="admin-analysis-box">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <strong style="font-size:0.82rem; color:var(--text-main);">🔒 Admin Decision Factors</strong>
+            <strong style="font-size:0.82rem; color:var(--text-main);">ðŸ”’ Admin Decision Factors</strong>
             <span class="badge general" style="font-size:0.7rem;">ADMIN VIEW</span>
           </div>
           <div class="admin-analysis-grid">
@@ -13538,7 +13536,7 @@ async function openRosterHealthModal(cycleId) {
     let statusLabel = report.healthScoreStatus || "Excellent";
     if (isInvalid) {
       bannerClass = "invalid";
-      statusLabel = "🔴 INVALID — HARD CONSTRAINT FAILURE";
+      statusLabel = "ðŸ”´ INVALID â€” HARD CONSTRAINT FAILURE";
     } else if (healthScore < 70) {
       bannerClass = "needs-improvement";
       statusLabel = "Needs Improvement";
@@ -13562,7 +13560,7 @@ async function openRosterHealthModal(cycleId) {
         <div style="text-align:right;">
           <span style="font-size:0.8rem; opacity:0.9; display:block;">Publication Readiness</span>
           <span style="font-size:1rem; font-weight:800; background:rgba(255,255,255,0.2); padding:4px 12px; border-radius:12px; display:inline-block; margin-top:4px;">
-            ${report.readyToPublish ? '✓ READY TO PUBLISH' : '🚫 ACTION REQUIRED'}
+            ${report.readyToPublish ? 'âœ“ READY TO PUBLISH' : 'ðŸš« ACTION REQUIRED'}
           </span>
         </div>
       </div>
@@ -13576,12 +13574,12 @@ async function openRosterHealthModal(cycleId) {
           </span>
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; font-size:0.82rem;">
-          <div>Coverage: <strong>${report.coverageCheck === 'PASSED' ? '✅ PASSED' : '🔴 FAILED'}</strong></div>
-          <div>12-Hour Rest: <strong>${report.restRulesCheck === 'PASSED' ? '✅ PASSED' : '🔴 FAILED'}</strong></div>
-          <div>Night Rules: <strong>${report.nightLimitCheck === 'PASSED' ? '✅ PASSED' : '🔴 FAILED'}</strong></div>
-          <div>Female Day Policy: <strong>${report.genderRulesCheck === 'PASSED' ? '✅ PASSED' : '🔴 FAILED'}</strong></div>
-          <div>Approved Leave: <strong>${report.leaveRulesCheck === 'PASSED' ? '✅ PASSED' : '🔴 FAILED'}</strong></div>
-          <div>Weekly OFF: <strong>${report.weeklyOffCheck === 'PASSED' ? '✅ PASSED' : '⚠️ WARNING'}</strong></div>
+          <div>Coverage: <strong>${report.coverageCheck === 'PASSED' ? 'âœ… PASSED' : 'ðŸ”´ FAILED'}</strong></div>
+          <div>12-Hour Rest: <strong>${report.restRulesCheck === 'PASSED' ? 'âœ… PASSED' : 'ðŸ”´ FAILED'}</strong></div>
+          <div>Night Rules: <strong>${report.nightLimitCheck === 'PASSED' ? 'âœ… PASSED' : 'ðŸ”´ FAILED'}</strong></div>
+          <div>Female Day Policy: <strong>${report.genderRulesCheck === 'PASSED' ? 'âœ… PASSED' : 'ðŸ”´ FAILED'}</strong></div>
+          <div>Approved Leave: <strong>${report.leaveRulesCheck === 'PASSED' ? 'âœ… PASSED' : 'ðŸ”´ FAILED'}</strong></div>
+          <div>Weekly OFF: <strong>${report.weeklyOffCheck === 'PASSED' ? 'âœ… PASSED' : 'âš ï¸ WARNING'}</strong></div>
         </div>
       </div>
 
@@ -13719,7 +13717,7 @@ function renderHealthPreferenceTabHTML(prefDetails) {
               <td><span class="badge ${String(item.shiftType).toLowerCase()}">${escapeHTML(item.shiftType)}</span></td>
               <td>
                 <span class="status-pill ${item.status === 'PREFERRED' ? 'active' : item.status === 'AVOIDED' ? 'pending' : 'active'}">
-                  ${item.status === 'PREFERRED' ? '✓ Preferred' : item.status === 'AVOIDED' ? '⚠ Avoided' : '✓ Compatible'}
+                  ${item.status === 'PREFERRED' ? 'âœ“ Preferred' : item.status === 'AVOIDED' ? 'âš  Avoided' : 'âœ“ Compatible'}
                 </span>
               </td>
               <td style="font-size:0.78rem; color:var(--text-muted);">${escapeHTML(item.note)}</td>
@@ -13743,16 +13741,16 @@ function renderHealthContinuityTabHTML(contDetails, score) {
       </p>
       ${contDetails && contDetails.issues && contDetails.issues.length ? `
         <div style="margin-top:10px;">
-          <strong style="font-size:0.8rem; color:#b45309; display:block; margin-bottom:6px;">⚠️ Frequent Rotation Observations:</strong>
+          <strong style="font-size:0.8rem; color:#b45309; display:block; margin-bottom:6px;">âš ï¸ Frequent Rotation Observations:</strong>
           <div style="display:flex; flex-direction:column; gap:6px;">
             ${contDetails.issues.map(iss => `
               <div style="font-size:0.78rem; background:#ffffff; padding:6px 10px; border-radius:4px; border:1px solid #e2e8f0;">
-                <strong>${escapeHTML(iss.employeeName)}:</strong> Pattern <code>${escapeHTML(iss.pattern)}</code> — ${escapeHTML(iss.reason)}
+                <strong>${escapeHTML(iss.employeeName)}:</strong> Pattern <code>${escapeHTML(iss.pattern)}</code> â€” ${escapeHTML(iss.reason)}
               </div>
             `).join('')}
           </div>
         </div>
-      ` : '<div style="font-size:0.8rem; color:#15803d; font-weight:700;">✓ Perfect continuous shift block adherence with zero abrupt switches.</div>'}
+      ` : '<div style="font-size:0.8rem; color:#15803d; font-weight:700;">âœ“ Perfect continuous shift block adherence with zero abrupt switches.</div>'}
     </div>
   `;
 }
@@ -13808,7 +13806,7 @@ function renderHealthNightTabHTML(nightDetails) {
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <strong style="font-size:0.88rem;">Total Night Duties: <span style="color:#4f46e5;">${nightDetails.totalNightDuties || 7} Shifts</span></strong>
         <span class="badge ${nightDetails.compliant ? 'active' : 'danger'}">
-          ${nightDetails.compliant ? '✓ 100% COMPLIANT' : '🔴 CONFLICT'}
+          ${nightDetails.compliant ? 'âœ“ 100% COMPLIANT' : 'ðŸ”´ CONFLICT'}
         </span>
       </div>
       <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">
@@ -13830,8 +13828,8 @@ function renderHealthNightTabHTML(nightDetails) {
               <tr>
                 <td><strong>${escapeHTML(m.employeeName)}</strong> <small style="color:var(--text-muted);">(${escapeHTML(m.employeeCode)})</small></td>
                 <td><strong style="color:#4f46e5;">${m.nightCount} Night(s)</strong></td>
-                <td>1 – 2 Nights</td>
-                <td><span class="status-pill ${m.compliant ? 'active' : 'inactive'}">${m.compliant ? '✓ Satisfied' : '🔴 Non-compliant'}</span></td>
+                <td>1 â€“ 2 Nights</td>
+                <td><span class="status-pill ${m.compliant ? 'active' : 'inactive'}">${m.compliant ? 'âœ“ Satisfied' : 'ðŸ”´ Non-compliant'}</span></td>
               </tr>
             `).join('')}
           </tbody>
@@ -13881,13 +13879,13 @@ async function renderCommandCenterView(targetCycleId) {
       container.innerHTML = `
         <div class="card" style="padding:48px 24px; text-align:center;">
           <div class="empty-state-box" style="margin:0 auto; max-width:480px;">
-            <div style="font-size:3.5rem; margin-bottom:12px;">🎛️</div>
+            <div style="font-size:3.5rem; margin-bottom:12px;">ðŸŽ›ï¸</div>
             <h3 style="font-size:1.3rem; font-weight:800; color:var(--text-main); margin-bottom:8px;">No Active Roster Cycle Found</h3>
             <p style="font-size:0.9rem; color:var(--text-muted); line-height:1.5; margin-bottom:24px;">
               There is currently no active roster cycle in the system. Generate the upcoming week's roster with multi-objective constraint solving to initialize the Smart Command Center.
             </p>
             <button class="btn btn-primary" onclick="handleCommandCenterGenerateUpcoming()" style="padding:10px 24px; font-weight:700; font-size:0.95rem;">
-              🚀 Generate Upcoming Roster
+              ðŸš€ Generate Upcoming Roster
             </button>
           </div>
         </div>
@@ -13898,11 +13896,11 @@ async function renderCommandCenterView(targetCycleId) {
     container.innerHTML = `
       <div class="card" style="padding:32px 24px; text-align:center;">
         <div class="empty-state-box" style="margin:0 auto; max-width:440px;">
-          <div style="font-size:2.5rem; margin-bottom:12px;">⚠️</div>
+          <div style="font-size:2.5rem; margin-bottom:12px;">âš ï¸</div>
           <h3 style="font-size:1.15rem; font-weight:800; color:var(--danger); margin-bottom:6px;">Unable to load Smart Roster Command Center</h3>
           <p style="font-size:0.85rem; color:var(--text-muted); line-height:1.5; margin-bottom:18px;">${escapeHTML(err.message || "An unexpected error occurred while fetching operational intelligence.")}</p>
           <button class="btn btn-secondary btn-sm" onclick="renderCommandCenterView()" style="padding:8px 18px;">
-            🔄 Retry
+            ðŸ”„ Retry
           </button>
         </div>
       </div>
@@ -13930,14 +13928,14 @@ function renderCommandCenterHTML(s) {
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
           <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
             <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:1.2rem;">🎛️</span>
+              <span style="font-size:1.2rem;">ðŸŽ›ï¸</span>
               <strong style="font-size:1.05rem; letter-spacing:0.01em;">SMART COMMAND CENTER</strong>
             </div>
 
             <select id="ccCycleSelector" class="form-select" style="min-width:240px; font-weight:700;">
               ${(state.cycles || []).map(c => `
                 <option value="${c.id}" ${c.id === s.cycleId ? 'selected' : ''}>
-                  ${formatDate(c.startDate)} – ${formatDate(c.endDate)} (${c.workingDays || 6}D) [${c.status || 'TENTATIVE'}]
+                  ${formatDate(c.startDate)} â€“ ${formatDate(c.endDate)} (${c.workingDays || 6}D) [${c.status || 'TENTATIVE'}]
                 </option>
               `).join('')}
             </select>
@@ -13947,28 +13945,28 @@ function renderCommandCenterHTML(s) {
 
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="ccGenerateUpcomingBtn" onclick="handleCommandCenterGenerateUpcoming()" title="Generate next upcoming roster cycle">
-              🚀 Generate Upcoming
+              ðŸš€ Generate Upcoming
             </button>
             ${!isLocked && s.optimizationSummary && s.optimizationSummary.optimizationAvailable ? `
               <button class="btn btn-secondary btn-sm" onclick="handleCommandCenterOptimize(${s.cycleId})" title="Re-optimize current cycle">
-                ⚡ Optimize
+                âš¡ Optimize
               </button>
             ` : ''}
             ${isTentative ? `
               <button class="btn btn-secondary btn-sm" onclick="handleCommandCenterPublish(${s.cycleId})" title="Distribute & Publish Roster">
-                📢 Publish Roster
+                ðŸ“¢ Publish Roster
               </button>
             ` : ''}
             ${!isLocked ? `
               <button class="btn btn-secondary btn-sm" onclick="handleCommandCenterLock(${s.cycleId})" title="Finalize and lock roster cycle">
-                🔒 Lock & Finalize
+                ðŸ”’ Lock & Finalize
               </button>
             ` : ''}
             <button class="btn btn-secondary btn-sm" id="ccViewRosterBtn" onclick="navigateTo('roster');">
-              📅 Open Full Roster
+              ðŸ“… Open Full Roster
             </button>
             <button class="btn btn-secondary btn-sm" id="ccRefreshBtn" title="Refresh Command Center">
-              🔄 Sync Live State
+              ðŸ”„ Sync Live State
             </button>
           </div>
         </div>
@@ -13993,32 +13991,32 @@ function renderCommandCenterHTML(s) {
       <!-- Roster Lifecycle Progression Strip -->
       <div class="cc-lifecycle-bar">
         <span class="cc-lifecycle-step ${s.status === 'DRAFT' ? 'active' : 'completed'}">
-          ${s.status === 'DRAFT' ? '⚙️ DRAFT' : '✓ DRAFT'}
+          ${s.status === 'DRAFT' ? 'âš™ï¸ DRAFT' : 'âœ“ DRAFT'}
         </span>
         <span class="cc-lifecycle-arrow">&rarr;</span>
 
         <span class="cc-lifecycle-step ${isTentative ? 'active' : (isLocked ? 'completed' : '')}">
-          ${isTentative ? '🟠 TENTATIVE' : (isLocked ? '✓ TENTATIVE' : 'TENTATIVE')}
+          ${isTentative ? 'ðŸŸ  TENTATIVE' : (isLocked ? 'âœ“ TENTATIVE' : 'TENTATIVE')}
         </span>
         <span class="cc-lifecycle-arrow">&rarr;</span>
 
         <span class="cc-lifecycle-step ${isTentative ? 'active' : (isLocked ? 'completed' : '')}">
-          ${isTentative ? '👥 EMPLOYEE REVIEW' : (isLocked ? '✓ REVIEWED' : 'EMPLOYEE REVIEW')}
+          ${isTentative ? 'ðŸ‘¥ EMPLOYEE REVIEW' : (isLocked ? 'âœ“ REVIEWED' : 'EMPLOYEE REVIEW')}
         </span>
         <span class="cc-lifecycle-arrow">&rarr;</span>
 
         <span class="cc-lifecycle-step ${s.pendingRequestsCount > 0 ? 'active' : (isLocked ? 'completed' : '')}">
-          ${s.pendingRequestsCount > 0 ? `⚖️ APPROVALS (${s.pendingRequestsCount} Pending)` : (isLocked ? '✓ APPROVALS' : 'APPROVALS')}
+          ${s.pendingRequestsCount > 0 ? `âš–ï¸ APPROVALS (${s.pendingRequestsCount} Pending)` : (isLocked ? 'âœ“ APPROVALS' : 'APPROVALS')}
         </span>
         <span class="cc-lifecycle-arrow">&rarr;</span>
 
         <span class="cc-lifecycle-step ${s.optimizationSummary && s.optimizationSummary.optimizationAvailable ? 'active' : (isLocked ? 'completed' : '')}">
-          ${s.optimizationSummary && s.optimizationSummary.optimizationAvailable ? '⚡ OPTIMIZATION AVAILABLE' : (isLocked ? '✓ OPTIMIZED' : 'OPTIMIZATION')}
+          ${s.optimizationSummary && s.optimizationSummary.optimizationAvailable ? 'âš¡ OPTIMIZATION AVAILABLE' : (isLocked ? 'âœ“ OPTIMIZED' : 'OPTIMIZATION')}
         </span>
         <span class="cc-lifecycle-arrow">&rarr;</span>
 
         <span class="cc-lifecycle-step ${isLocked ? 'completed active' : ''}">
-          ${isLocked ? '🟢 FINAL & LOCKED' : '🔒 FINAL'}
+          ${isLocked ? 'ðŸŸ¢ FINAL & LOCKED' : 'ðŸ”’ FINAL'}
         </span>
       </div>
 
@@ -14049,7 +14047,7 @@ function renderCommandCenterHTML(s) {
             <div>
               <span style="font-size:0.75rem; text-transform:uppercase; font-weight:700; color:var(--text-muted);">Finalization Readiness</span>
               <div style="font-size:1.05rem; font-weight:900; color:${isReady ? '#16a34a' : (isBlocked ? '#dc2626' : '#d97706')}; margin-top:4px;">
-                ${isReady ? '🟢 READY' : (isBlocked ? '🔴 BLOCKED' : '🟠 NOT READY')}
+                ${isReady ? 'ðŸŸ¢ READY' : (isBlocked ? 'ðŸ”´ BLOCKED' : 'ðŸŸ  NOT READY')}
               </div>
             </div>
             <span class="badge ${isReady ? 'active' : (isBlocked ? 'danger' : 'general')}" style="font-size:0.72rem;">
@@ -14110,7 +14108,7 @@ function renderCommandCenterHTML(s) {
             <div class="card-header">
               <div>
                 <h3 style="display:flex; align-items:center; gap:6px;">
-                  <span>🩺</span> Roster Health & Hard Safety Regulations
+                  <span>ðŸ©º</span> Roster Health & Hard Safety Regulations
                 </h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Hard regulations must 100% pass before finalization</span>
               </div>
@@ -14122,12 +14120,12 @@ function renderCommandCenterHTML(s) {
 
               <!-- Hard Regulations Checklist Strip -->
               <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; font-size:0.82rem; background:#f8fafc; padding:12px 14px; border-radius:var(--radius-sm); border:1px solid #e2e8f0;">
-                <div>Coverage: <strong>${s.hardConstraints && s.hardConstraints['Coverage'] === 'FAILED' ? '🔴 FAILED' : '✅ PASSED'}</strong></div>
-                <div>12-Hour Rest: <strong>${s.hardConstraints && s.hardConstraints['12-hour Rest'] === 'FAILED' ? '🔴 FAILED' : '✅ PASSED'}</strong></div>
-                <div>Night Limit: <strong>${s.hardConstraints && s.hardConstraints['Night Rule'] === 'FAILED' ? '🔴 FAILED' : '✅ PASSED'}</strong></div>
-                <div>Female Policy: <strong>${s.hardConstraints && s.hardConstraints['Female Shift Restrictions'] === 'FAILED' ? '🔴 FAILED' : '✅ PASSED'}</strong></div>
-                <div>Approved Leaves: <strong>${s.hardConstraints && s.hardConstraints['Approved Leave'] === 'FAILED' ? '🔴 FAILED' : '✅ PASSED'}</strong></div>
-                <div>Weekly OFF: <strong>${s.hardConstraints && s.hardConstraints['Weekly OFF'] === 'FAILED' ? '⚠️ WARNING' : '✅ PASSED'}</strong></div>
+                <div>Coverage: <strong>${s.hardConstraints && s.hardConstraints['Coverage'] === 'FAILED' ? 'ðŸ”´ FAILED' : 'âœ… PASSED'}</strong></div>
+                <div>12-Hour Rest: <strong>${s.hardConstraints && s.hardConstraints['12-hour Rest'] === 'FAILED' ? 'ðŸ”´ FAILED' : 'âœ… PASSED'}</strong></div>
+                <div>Night Limit: <strong>${s.hardConstraints && s.hardConstraints['Night Rule'] === 'FAILED' ? 'ðŸ”´ FAILED' : 'âœ… PASSED'}</strong></div>
+                <div>Female Policy: <strong>${s.hardConstraints && s.hardConstraints['Female Shift Restrictions'] === 'FAILED' ? 'ðŸ”´ FAILED' : 'âœ… PASSED'}</strong></div>
+                <div>Approved Leaves: <strong>${s.hardConstraints && s.hardConstraints['Approved Leave'] === 'FAILED' ? 'ðŸ”´ FAILED' : 'âœ… PASSED'}</strong></div>
+                <div>Weekly OFF: <strong>${s.hardConstraints && s.hardConstraints['Weekly OFF'] === 'FAILED' ? 'âš ï¸ WARNING' : 'âœ… PASSED'}</strong></div>
               </div>
 
               <!-- Quality Dimension Breakdown -->
@@ -14161,7 +14159,7 @@ function renderCommandCenterHTML(s) {
             <div class="card-header">
               <div>
                 <h3 style="display:flex; align-items:center; gap:6px;">
-                  <span>⚠️</span> Roster Exception Center (${(s.exceptions || []).length})
+                  <span>âš ï¸</span> Roster Exception Center (${(s.exceptions || []).length})
                 </h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Actionable observations, rest alerts & pending submissions</span>
               </div>
@@ -14172,7 +14170,7 @@ function renderCommandCenterHTML(s) {
             <div class="card-body" style="max-height:360px; overflow-y:auto;">
               ${(!s.exceptions || !s.exceptions.length) ? `
                 <div class="empty-state-box" style="padding:24px 16px;">
-                  <div style="font-size:2rem; margin-bottom:4px;">✅</div>
+                  <div style="font-size:2rem; margin-bottom:4px;">âœ…</div>
                   <strong style="font-size:0.9rem; color:var(--text-main);">No active roster exceptions</strong>
                   <p style="margin:4px 0 0 0; font-size:0.8rem; color:var(--text-muted);">All hard constraints, preference compliance, and shift continuous blocks are satisfied.</p>
                 </div>
@@ -14180,7 +14178,7 @@ function renderCommandCenterHTML(s) {
                 <div style="display:flex; flex-direction:column; gap:8px;">
                   ${s.exceptions.map(ex => {
                     const sevClass = (ex.severity || 'info').toLowerCase();
-                    const icon = ex.severity === 'CRITICAL' ? '🔴' : (ex.severity === 'WARNING' ? '🟠' : '🔵');
+                    const icon = ex.severity === 'CRITICAL' ? 'ðŸ”´' : (ex.severity === 'WARNING' ? 'ðŸŸ ' : 'ðŸ”µ');
                     return `
                       <div class="cc-exception-item ${sevClass}">
                         <div style="display:flex; align-items:flex-start; gap:10px;">
@@ -14209,13 +14207,13 @@ function renderCommandCenterHTML(s) {
             <div class="card-header">
               <div>
                 <h3>Night Allocation & Duty Distribution</h3>
-                <span style="font-size:0.76rem; color:var(--text-muted);">Gender safety regulation & 1–2 night allocation verification</span>
+                <span style="font-size:0.76rem; color:var(--text-muted);">Gender safety regulation & 1â€“2 night allocation verification</span>
               </div>
               <span class="badge active">100% Policy Compliant</span>
             </div>
             <div class="card-body">
               <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:10px;">
-                ${s.nightAllocationSummary ? escapeHTML(s.nightAllocationSummary.statusText) : 'All eligible male staff scheduled for 1–2 nights. Female staff have 0 night duties.'}
+                ${s.nightAllocationSummary ? escapeHTML(s.nightAllocationSummary.statusText) : 'All eligible male staff scheduled for 1â€“2 nights. Female staff have 0 night duties.'}
               </div>
               <div style="display:flex; justify-content:space-between; font-size:0.78rem; border-top:1px solid #e2e8f0; padding-top:10px;">
                 <span>Continuous Multi-Day Blocks: <strong>${s.continuitySummary ? s.continuitySummary.continuousBlocksCount : 35} Blocks</strong></span>
@@ -14234,7 +14232,7 @@ function renderCommandCenterHTML(s) {
             <div class="card-header">
               <div>
                 <h3 style="display:flex; align-items:center; gap:6px;">
-                  <span>👥</span> Pending Employee Changes (${(s.pendingChanges || []).length})
+                  <span>ðŸ‘¥</span> Pending Employee Changes (${(s.pendingChanges || []).length})
                 </h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Shift changes, leave requests, and preference updates awaiting admin review</span>
               </div>
@@ -14258,7 +14256,7 @@ function renderCommandCenterHTML(s) {
                         </div>
                         <div style="font-size:0.8rem; color:var(--text-muted); margin-top:3px;">${escapeHTML(pc.description)}</div>
                         <div style="font-size:0.72rem; color:#b45309; font-weight:600; margin-top:3px;">
-                          ⚡ Impact: ${escapeHTML(pc.potentialImpact)}
+                          âš¡ Impact: ${escapeHTML(pc.potentialImpact)}
                         </div>
                       </div>
                       <button class="btn btn-secondary btn-sm" onclick="navigateTo('approvals')" style="font-size:0.78rem; padding:4px 10px;">
@@ -14276,7 +14274,7 @@ function renderCommandCenterHTML(s) {
             <div class="card-header">
               <div>
                 <h3 style="display:flex; align-items:center; gap:6px;">
-                  <span>⚙️</span> Roster Optimization Availability
+                  <span>âš™ï¸</span> Roster Optimization Availability
                 </h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Multi-objective solver improvements</span>
               </div>
@@ -14294,11 +14292,11 @@ function renderCommandCenterHTML(s) {
                 </div>
                 ${!isLocked && s.optimizationSummary && s.optimizationSummary.optimizationAvailable ? `
                   <button class="btn btn-primary btn-sm" onclick="handleCommandCenterOptimize(${s.cycleId})">
-                    <span>⚡ Optimize Roster</span>
+                    <span>âš¡ Optimize Roster</span>
                   </button>
                 ` : `
                   <button class="btn btn-secondary btn-sm" disabled style="opacity:0.6;">
-                    <span>🔒 Optimization Locked</span>
+                    <span>ðŸ”’ Optimization Locked</span>
                   </button>
                 `}
               </div>
@@ -14310,7 +14308,7 @@ function renderCommandCenterHTML(s) {
             <div class="card-header">
               <div>
                 <h3 style="display:flex; align-items:center; gap:6px;">
-                  <span>🔒</span> Admin Overrides (${s.adminOverridesSummary ? s.adminOverridesSummary.activeOverridesCount : 0})
+                  <span>ðŸ”’</span> Admin Overrides (${s.adminOverridesSummary ? s.adminOverridesSummary.activeOverridesCount : 0})
                 </h3>
                 <span style="font-size:0.76rem; color:var(--text-muted);">Manual shift decisions enforced by Administrator</span>
               </div>
@@ -14483,7 +14481,7 @@ async function renderEmployeeRosterReviewView(cycleId) {
       contentDiv.innerHTML = `
         <div class="card">
           <div class="empty-state-box" style="padding:40px 20px;">
-            <div class="empty-state-icon">📅</div>
+            <div class="empty-state-icon">ðŸ“…</div>
             <h3>No Active Roster Cycle</h3>
             <p>There is currently no upcoming or tentative weekly roster cycle to review.</p>
           </div>
@@ -14511,13 +14509,13 @@ async function renderEmployeeRosterReviewView(cycleId) {
         <div class="review-hero-left">
           <div class="review-badge-row">
             <span class="badge ${isTentative ? 'pending' : 'active'}" style="font-size:0.85rem; font-weight:800; padding:4px 12px;">
-              ${isTentative ? '🟠 TENTATIVE ROSTER' : '🟢 FINAL ROSTER'}
+              ${isTentative ? 'ðŸŸ  TENTATIVE ROSTER' : 'ðŸŸ¢ FINAL ROSTER'}
             </span>
             <span class="review-deadline-pill">
-              🕒 Deadline: Sunday 4:00 PM IST
+              ðŸ•’ Deadline: Sunday 4:00 PM IST
             </span>
             <span class="review-countdown-pill">
-              ⏳ ${countdownText}
+              â³ ${countdownText}
             </span>
           </div>
           <h2 style="color:#fff; margin:8px 0 2px 0; font-size:1.25rem;">
@@ -14525,7 +14523,7 @@ async function renderEmployeeRosterReviewView(cycleId) {
           </h2>
           <p style="color:#cbd5e1; font-size:0.82rem; margin:0;">
             ${isFinalOrLocked
-              ? '🔒 This roster is final and locked. No further changes can be submitted.'
+              ? 'ðŸ”’ This roster is final and locked. No further changes can be submitted.'
               : 'Please review your tentative shift assignments and submit any required change requests before the Sunday 4 PM deadline.'}
           </p>
         </div>
@@ -14537,7 +14535,7 @@ async function renderEmployeeRosterReviewView(cycleId) {
             </span>
             ${(!isFinalOrLocked && summary.reviewStatus !== 'REVIEWED') ? `
               <button class="btn btn-primary btn-sm" id="btnMarkReviewComplete" style="margin-top:8px; display:block; width:100%;">
-                ✓ Mark Review Complete
+                âœ“ Mark Review Complete
               </button>
             ` : ''}
           </div>
@@ -14863,7 +14861,7 @@ function renderRosterChangeApprovalsCategoryBody(changeRequests, teamSummary) {
     return `
       ${teamSummaryHtml}
       <div class="empty-state-box" style="padding:30px 10px;">
-        <div class="empty-state-icon" style="font-size:1.8rem;">✅</div>
+        <div class="empty-state-icon" style="font-size:1.8rem;">âœ…</div>
         <p style="margin-top:6px; color:var(--text-muted);">No pending employee roster change requests</p>
       </div>
     `;
@@ -14990,27 +14988,27 @@ async function openAdminRosterChangeDecisionModal(req) {
 
       <div class="impact-checklist-grid">
         <div class="impact-check-item ${impact.coverageImpact === 'Safe' ? 'safe' : (impact.coverageImpact === 'Warning' ? 'warn' : 'blocked')}">
-          <span>${impact.coverageImpact === 'Safe' ? '✓' : (impact.coverageImpact === 'Warning' ? '⚠️' : '🔴')}</span>
+          <span>${impact.coverageImpact === 'Safe' ? 'âœ“' : (impact.coverageImpact === 'Warning' ? 'âš ï¸' : 'ðŸ”´')}</span>
           <span>Coverage: <strong>${impact.coverageImpact}</strong></span>
         </div>
         <div class="impact-check-item ${impact.restImpact === 'Safe' ? 'safe' : 'blocked'}">
-          <span>${impact.restImpact === 'Safe' ? '✓' : '🔴'}</span>
+          <span>${impact.restImpact === 'Safe' ? 'âœ“' : 'ðŸ”´'}</span>
           <span>12h Rest: <strong>${impact.restImpact}</strong></span>
         </div>
         <div class="impact-check-item ${impact.preferenceImpact === 'Improved' ? 'safe' : (impact.preferenceImpact === 'Avoided' ? 'warn' : '')}">
-          <span>${impact.preferenceImpact === 'Improved' ? '✓' : (impact.preferenceImpact === 'Avoided' ? '⚠️' : '&bull;')}</span>
+          <span>${impact.preferenceImpact === 'Improved' ? 'âœ“' : (impact.preferenceImpact === 'Avoided' ? 'âš ï¸' : '&bull;')}</span>
           <span>Preference: <strong>${impact.preferenceImpact}</strong></span>
         </div>
         <div class="impact-check-item ${impact.continuityImpact === 'Improved' ? 'safe' : (impact.continuityImpact === 'Degraded' ? 'warn' : '')}">
-          <span>${impact.continuityImpact === 'Improved' ? '✓' : (impact.continuityImpact === 'Degraded' ? '⚠️' : '&bull;')}</span>
+          <span>${impact.continuityImpact === 'Improved' ? 'âœ“' : (impact.continuityImpact === 'Degraded' ? 'âš ï¸' : '&bull;')}</span>
           <span>Continuity: <strong>${impact.continuityImpact}</strong></span>
         </div>
         <div class="impact-check-item ${impact.nightImpact === 'Blocked' ? 'blocked' : 'safe'}">
-          <span>${impact.nightImpact === 'Blocked' ? '🔴' : '✓'}</span>
+          <span>${impact.nightImpact === 'Blocked' ? 'ðŸ”´' : 'âœ“'}</span>
           <span>Night Quota: <strong>${impact.nightImpact}</strong></span>
         </div>
         <div class="impact-check-item ${impact.genderImpact === 'Blocked' ? 'blocked' : 'safe'}">
-          <span>${impact.genderImpact === 'Blocked' ? '🔴' : '✓'}</span>
+          <span>${impact.genderImpact === 'Blocked' ? 'ðŸ”´' : 'âœ“'}</span>
           <span>Female Policy: <strong>${impact.genderImpact}</strong></span>
         </div>
       </div>
@@ -15040,7 +15038,7 @@ async function openAdminRosterChangeDecisionModal(req) {
           Reject Request
         </button>
         <button type="button" class="btn btn-secondary btn-sm" disabled style="opacity:0.5; cursor:not-allowed;">
-          🔴 Approval Blocked
+          ðŸ”´ Approval Blocked
         </button>
       `;
     } else if (isWarning) {
@@ -15133,7 +15131,7 @@ async function renderRosterVersionsView(targetCycleId) {
       container.innerHTML = `
         <div class="card">
           <div class="empty-state-box" style="padding:40px 20px;">
-            <div class="empty-state-icon">📜</div>
+            <div class="empty-state-icon">ðŸ“œ</div>
             <h3>No Roster Cycles Found</h3>
             <p>Generate a weekly roster cycle first to begin tracking versions.</p>
           </div>
@@ -15154,7 +15152,7 @@ async function renderRosterVersionsView(targetCycleId) {
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
           <div>
             <h2 style="display:flex; align-items:center; gap:8px;">
-              <span>📜</span> Roster Version Control &amp; History
+              <span>ðŸ“œ</span> Roster Version Control &amp; History
             </h2>
             <p style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;">
               Complete audit history, revision diff comparisons, and constraint-validated safe rollback.
@@ -15164,7 +15162,7 @@ async function renderRosterVersionsView(targetCycleId) {
           <select id="rvCycleSelector" class="form-select" style="min-width:240px; font-weight:700;">
             ${(state.cycles || []).map(c => `
               <option value="${c.id}" ${c.id === cycleId ? 'selected' : ''}>
-                ${formatDate(c.startDate)} – ${formatDate(c.endDate)} [${c.status || 'TENTATIVE'}]
+                ${formatDate(c.startDate)} â€“ ${formatDate(c.endDate)} [${c.status || 'TENTATIVE'}]
               </option>
             `).join('')}
           </select>
@@ -15173,11 +15171,11 @@ async function renderRosterVersionsView(targetCycleId) {
         <div style="display:flex; align-items:center; gap:10px;">
           ${(versions && versions.length >= 2) ? `
             <button class="btn btn-secondary btn-sm" id="rvCompareTopBtn">
-              🔀 Compare Versions
+              ðŸ”€ Compare Versions
             </button>
           ` : ''}
           <button class="btn btn-secondary btn-sm" id="rvRefreshBtn" title="Sync Version State">
-            <span>🔄 Refresh</span>
+            <span>ðŸ”„ Refresh</span>
           </button>
         </div>
       </div>
@@ -15194,7 +15192,7 @@ async function renderRosterVersionsView(targetCycleId) {
                 ${latestVersion.status || 'TENTATIVE'}
               </span>
               <span style="font-size:0.82rem; color:#93c5fd; font-weight:700;">
-                ❤️ Health: ${latestVersion.healthScore || 94}%
+                â¤ï¸ Health: ${latestVersion.healthScore || 94}%
               </span>
             </div>
             <h3 style="color:#fff; margin:4px 0; font-size:1.15rem;">
@@ -15206,7 +15204,7 @@ async function renderRosterVersionsView(targetCycleId) {
           </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-secondary btn-sm" onclick="navigateTo('roster');">
-              📅 Open Roster
+              ðŸ“… Open Roster
             </button>
           </div>
         </div>
@@ -15253,7 +15251,7 @@ async function renderRosterVersionsView(targetCycleId) {
                             ${v.status || 'TENTATIVE'}
                           </span>
                           <span style="font-size:0.78rem; font-weight:700; color:var(--text-muted);">
-                            ❤️ Health: ${v.healthScore || 94}%
+                            â¤ï¸ Health: ${v.healthScore || 94}%
                           </span>
                         </div>
                         <div style="font-size:0.83rem; color:var(--text-main); margin-top:2px;">
@@ -15268,12 +15266,12 @@ async function renderRosterVersionsView(targetCycleId) {
                     <div style="display:flex; align-items:center; gap:8px;">
                       ${(idx > 0 && versions[idx - 1]) ? `
                         <button class="btn btn-ghost btn-xs" onclick="openVersionCompareModal(${cycleId}, ${v.versionNumber}, ${versions[idx - 1].versionNumber})">
-                          🔀 Diff vs V${versions[idx - 1].versionNumber}
+                          ðŸ”€ Diff vs V${versions[idx - 1].versionNumber}
                         </button>
                       ` : ''}
                       ${(!isCurrent && !isFinal) ? `
                         <button class="btn btn-secondary btn-xs" onclick="openRollbackPreviewModal(${cycleId}, ${v.versionNumber})">
-                          ⏪ Rollback to V${v.versionNumber}
+                          âª Rollback to V${v.versionNumber}
                         </button>
                       ` : ''}
                     </div>
@@ -15306,10 +15304,10 @@ async function renderRosterVersionsView(targetCycleId) {
     container.innerHTML = `
       <div class="card">
         <div class="empty-state-box">
-          <div class="empty-state-icon" style="color:var(--danger)">⚠️</div>
+          <div class="empty-state-icon" style="color:var(--danger)">âš ï¸</div>
           <h3 style="color:var(--danger)">Unable to load version history</h3>
           <p>${escapeHTML(err.message || err)}</p>
-          <button class="btn btn-secondary btn-sm" onclick="renderRosterVersionsView()">🔄 Retry</button>
+          <button class="btn btn-secondary btn-sm" onclick="renderRosterVersionsView()">ðŸ”„ Retry</button>
         </div>
       </div>
     `;
@@ -15330,15 +15328,15 @@ function formatVersionAction(action) {
 }
 
 function getVersionTypeEmoji(action) {
-  if (!action) return "⚪";
-  if (action.includes("GENERAT")) return "⚪";
-  if (action.includes("ADMIN") || action.includes("OVERRIDE")) return "🔵";
-  if (action.includes("EMPLOYEE")) return "🟢";
-  if (action.includes("OPTIMIZ")) return "⚙";
-  if (action.includes("ROLLBACK") || action.includes("RESTORE")) return "🔄";
-  if (action.includes("SWAP")) return "🔀";
-  if (action.includes("FINAL")) return "🔒";
-  return "📝";
+  if (!action) return "âšª";
+  if (action.includes("GENERAT")) return "âšª";
+  if (action.includes("ADMIN") || action.includes("OVERRIDE")) return "ðŸ”µ";
+  if (action.includes("EMPLOYEE")) return "ðŸŸ¢";
+  if (action.includes("OPTIMIZ")) return "âš™";
+  if (action.includes("ROLLBACK") || action.includes("RESTORE")) return "ðŸ”„";
+  if (action.includes("SWAP")) return "ðŸ”€";
+  if (action.includes("FINAL")) return "ðŸ”’";
+  return "ðŸ“";
 }
 
 function getVersionTypeClass(action) {
@@ -15353,7 +15351,7 @@ function getVersionTypeClass(action) {
 }
 
 async function openVersionCompareModal(cycleId, v1, v2) {
-  document.getElementById("versionCompareTitle").textContent = `Compare V${v1} ↔ V${v2}`;
+  document.getElementById("versionCompareTitle").textContent = `Compare V${v1} â†” V${v2}`;
   document.getElementById("versionCompareSummaryBar").innerHTML = `
     <div class="empty-state-box" style="padding:10px;"><div class="spinner"></div><p style="font-size:0.78rem;">Comparing revisions...</p></div>
   `;
@@ -15395,7 +15393,7 @@ async function openVersionCompareModal(cycleId, v1, v2) {
     if (!diff.diffs || !diff.diffs.length) {
       document.getElementById("versionCompareDiffWrapper").innerHTML = `
         <div class="empty-state-box" style="padding:30px 10px;">
-          <div class="empty-state-icon">✓</div>
+          <div class="empty-state-icon">âœ“</div>
           <p>Zero differences found between Version ${diff.version1Number} and Version ${diff.version2Number}.</p>
         </div>
       `;
@@ -15507,7 +15505,7 @@ async function openRollbackPreviewModal(cycleId, targetVersion) {
       ` : ''}
 
       <div class="alert-info-box" style="background:#f8fafc; border-color:#e2e8f0; font-size:0.78rem;">
-        <strong>Safety Guarantee:</strong> Rollback will create a brand-new <strong>V${preview.currentVersionNumber + 1}</strong> version. All previous historical versions (V1 – V${preview.currentVersionNumber}) remain permanently preserved in the audit log.
+        <strong>Safety Guarantee:</strong> Rollback will create a brand-new <strong>V${preview.currentVersionNumber + 1}</strong> version. All previous historical versions (V1 â€“ V${preview.currentVersionNumber}) remain permanently preserved in the audit log.
       </div>
     `;
 
@@ -15515,7 +15513,7 @@ async function openRollbackPreviewModal(cycleId, targetVersion) {
       footer.innerHTML = `
         <button type="button" class="btn btn-ghost" data-close-modal="rollbackPreviewModal">Close</button>
         <button type="button" class="btn btn-secondary btn-sm" disabled style="opacity:0.5; cursor:not-allowed;">
-          🔴 Rollback Blocked
+          ðŸ”´ Rollback Blocked
         </button>
       `;
     } else {
@@ -15580,11 +15578,11 @@ function updateVisitorStatsUI(totalVisits, onlineNow) {
 
   const formattedTotal = (totalVisits != null && !isNaN(totalVisits) && Number(totalVisits) >= 0)
     ? Number(totalVisits).toLocaleString()
-    : "—";
+    : "â€”";
 
   const formattedOnline = (onlineNow != null && !isNaN(onlineNow) && Number(onlineNow) >= 0)
     ? Number(onlineNow).toLocaleString()
-    : "—";
+    : "â€”";
 
   totalEls.forEach(el => { el.textContent = formattedTotal; });
   onlineEls.forEach(el => { el.textContent = formattedOnline; });
@@ -15740,13 +15738,13 @@ function setAutoSaveStatus(status) {
   if (!el) return;
   if (status === 'saving') {
     el.className = "badge badge-sync-saving";
-    el.innerHTML = "🟡 Saving Draft...";
+    el.innerHTML = "ðŸŸ¡ Saving Draft...";
   } else if (status === 'saved') {
     el.className = "badge badge-sync-saved";
-    el.innerHTML = "🟢 Draft Saved";
+    el.innerHTML = "ðŸŸ¢ Draft Saved";
   } else if (status === 'error') {
     el.className = "badge badge-sync-error";
-    el.innerHTML = "🔴 Sync Failed";
+    el.innerHTML = "ðŸ”´ Sync Failed";
   }
 }
 
@@ -15756,7 +15754,7 @@ async function refreshUndoStatus() {
   if (!manualBuilderState.cycleId) {
     btn.disabled = true;
     btn.classList.add("btn-disabled-quiet");
-    btn.innerHTML = "↶ Undo";
+    btn.innerHTML = "â†¶ Undo";
     btn.title = "No cycle loaded";
     return;
   }
@@ -15766,12 +15764,12 @@ async function refreshUndoStatus() {
       btn.disabled = false;
       btn.classList.remove("btn-disabled-quiet");
       const shortDesc = res.lastOperationType ? res.lastOperationType.replace('_', ' ') : 'Action';
-      btn.innerHTML = `↶ Undo (${shortDesc})`;
+      btn.innerHTML = `â†¶ Undo (${shortDesc})`;
       btn.title = `${res.lastOperationDescription || 'Undo'} (${res.undoCount} operation(s) available)`;
     } else {
       btn.disabled = true;
       btn.classList.add("btn-disabled-quiet");
-      btn.innerHTML = "↶ Undo";
+      btn.innerHTML = "â†¶ Undo";
       btn.title = "No operations to undo";
     }
   } catch (e) {
@@ -15815,26 +15813,26 @@ async function renderManualRosterBuilderView() {
           <div>
             <div style="display:flex; align-items:center; gap:10px;">
               <h2 style="margin:0; font-size:1.35rem; display:flex; align-items:center; gap:8px;">
-                <span>🛠️</span> Manual Roster Builder
+                <span>ðŸ› ï¸</span> Manual Roster Builder
               </h2>
               <span class="roster-lifecycle-badge ${matrix.status === 'PUBLISHED' ? 'badge-published' : 'badge-draft'}">
                 ${matrix.status || 'DRAFT'}
               </span>
               <span id="mbAutoSaveStatus" class="badge badge-sync-saved" style="font-weight:600; font-size:0.75rem; padding:4px 8px; border-radius:12px;">
-                🟢 Draft Saved
+                ðŸŸ¢ Draft Saved
               </span>
               ${criticalCount > 0 ? `
                 <span class="badge" style="background:#fee2e2; color:#b91c1c; font-weight:700; padding:4px 10px; border-radius:12px;">
-                  ⚠️ ${criticalCount} Conflict${criticalCount > 1 ? 's' : ''}
+                  âš ï¸ ${criticalCount} Conflict${criticalCount > 1 ? 's' : ''}
                 </span>
               ` : `
                 <span class="badge" style="background:#d1fae5; color:#065f46; font-weight:700; padding:4px 10px; border-radius:12px;">
-                  ✓ Clean (0 Conflicts)
+                  âœ“ Clean (0 Conflicts)
                 </span>
               `}
             </div>
             <p style="margin:4px 0 0; font-size:0.83rem; color:var(--text-muted);">
-              Authoritative Shift Assignment Engine: Manually locked shifts (🔒) are strictly preserved against all algorithmic overrides.
+              Authoritative Shift Assignment Engine: Manually locked shifts (ðŸ”’) are strictly preserved against all algorithmic overrides.
             </p>
           </div>
 
@@ -15847,33 +15845,33 @@ async function renderManualRosterBuilderView() {
             </div>
 
             <button class="btn btn-secondary btn-sm btn-disabled-quiet" id="mbUndoBtn" title="Undo last manual operation" style="font-weight:700;">
-              ↶ Undo
+              â†¶ Undo
             </button>
             <button class="btn btn-secondary btn-sm" id="mbToggleBulkBtn" style="font-weight:600;">
-              ⚡ Bulk Assign
+              âš¡ Bulk Assign
             </button>
             <button class="btn btn-secondary btn-sm" id="mbCopyPrevWeekBtn" title="Copy assignments from another week with conflict preview">
-              📋 Copy Roster...
+              ðŸ“‹ Copy Roster...
             </button>
             <button class="btn btn-secondary btn-sm" id="mbSwapShiftsBtn" title="Swap assignments between two employees with safety validation">
-              🔄 Shift Swap...
+              ðŸ”„ Shift Swap...
             </button>
             <button class="btn btn-secondary btn-sm" id="mbClearRosterBtn" title="Clear roster assignments (Entire week, Selected employees, Dates, or Cells)" style="color:#b91c1c;">
-              🗑️ Clear...
+              ðŸ—‘ï¸ Clear...
             </button>
             <button class="btn btn-secondary btn-sm" id="mbCompareWeeksBtn" title="Compare two weeks side-by-side with difference highlights">
-              🔍 Compare...
+              ðŸ” Compare...
             </button>
             <button class="btn btn-secondary btn-sm" id="mbFillUnassignedBtn" title="Auto-fill unassigned cells without modifying manual locks" style="color:var(--primary);">
-              🪄 Fill Unassigned
+              ðŸª„ Fill Unassigned
             </button>
             ${!isPublished ? `
               <button class="btn btn-primary btn-sm" id="mbPublishBtn" style="background:#059669; border-color:#047857; font-weight:700;">
-                📢 Publish Roster
+                ðŸ“¢ Publish Roster
               </button>
             ` : `
               <span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; padding:6px 12px;">
-                ✓ Published
+                âœ“ Published
               </span>
             `}
           </div>
@@ -15881,15 +15879,15 @@ async function renderManualRosterBuilderView() {
 
         <!-- Bulk Assignment Drawer (Collapsible) -->
         <div id="mbBulkDrawer" style="display:${manualBuilderState.showBulkDrawer ? 'block' : 'none'}; background:#f8fafc; border-bottom:1px solid var(--border-color, #e2e8f0); padding:16px 22px;">
-          <h4 style="margin:0 0 10px; font-size:0.95rem; color:#1e293b;">⚡ Bulk Shift Assignment</h4>
+          <h4 style="margin:0 0 10px; font-size:0.95rem; color:#1e293b;">âš¡ Bulk Shift Assignment</h4>
           <div style="display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end;">
             <div>
               <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:4px;">Target Shift</label>
               <select id="mbBulkShiftSelect" class="form-control" style="font-weight:600; padding:6px 12px;">
-                <option value="MORNING">Morning (07:00 – 15:30)</option>
-                <option value="GENERAL">General (09:30 – 18:00)</option>
-                <option value="EVENING">Evening (14:00 – 22:30)</option>
-                <option value="NIGHT">Night (22:00 – 07:00)</option>
+                <option value="MORNING">Morning (07:00 â€“ 15:30)</option>
+                <option value="GENERAL">General (09:30 â€“ 18:00)</option>
+                <option value="EVENING">Evening (14:00 â€“ 22:30)</option>
+                <option value="NIGHT">Night (22:00 â€“ 07:00)</option>
                 <option value="OFF">Weekly OFF</option>
               </select>
             </div>
@@ -15898,7 +15896,7 @@ async function renderManualRosterBuilderView() {
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
                 <label style="font-size:0.8rem; font-weight:700; margin:0;">Target Days</label>
                 <div style="display:inline-flex; gap:4px;">
-                  <button type="button" class="btn btn-ghost btn-xs" id="mbDaysWeekdaysBtn" style="font-size:0.72rem; padding:1px 6px;">Mon–Fri</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="mbDaysWeekdaysBtn" style="font-size:0.72rem; padding:1px 6px;">Monâ€“Fri</button>
                   <button type="button" class="btn btn-ghost btn-xs" id="mbDaysAllBtn" style="font-size:0.72rem; padding:1px 6px;">All 7 Days</button>
                   <button type="button" class="btn btn-ghost btn-xs" id="mbDaysClearBtn" style="font-size:0.72rem; padding:1px 6px;">Clear</button>
                 </div>
@@ -15928,7 +15926,7 @@ async function renderManualRosterBuilderView() {
           </div>
         </div>
 
-        <!-- BATCH 106: Collapsible Roster Draft — Validation Status Panel -->
+        <!-- BATCH 106: Collapsible Roster Draft â€” Validation Status Panel -->
         ${renderManualValidationPanel(matrix)}
 
         <!-- 7-Day Matrix Table -->
@@ -15968,7 +15966,7 @@ async function renderManualRosterBuilderView() {
                     <div style="font-size:0.75rem; color:var(--text-muted); display:flex; gap:6px; align-items:center; margin-top:2px;">
                       <code>${escapeHTML(row.employeeCode)}</code>
                       <span style="font-size:0.7rem; padding:1px 5px; border-radius:4px; background:${row.gender === 'FEMALE' ? '#fdf2f8' : '#eff6ff'}; color:${row.gender === 'FEMALE' ? '#be185d' : '#1d4ed8'}; font-weight:600;">
-                        ${row.gender === 'FEMALE' ? '♀ Female' : '♂ Male'}
+                        ${row.gender === 'FEMALE' ? 'â™€ Female' : 'â™‚ Male'}
                       </span>
                     </div>
                   </td>
@@ -15986,7 +15984,7 @@ async function renderManualRosterBuilderView() {
                     let shiftLabel = "Weekly OFF";
                     if (onLeave) {
                       badgeClass = "badge-leave";
-                      shiftLabel = "🏖 Leave";
+                      shiftLabel = "ðŸ– Leave";
                     } else if (shift === "MORNING") {
                       badgeClass = "badge-morning";
                       shiftLabel = "Morning";
@@ -16012,14 +16010,14 @@ async function renderManualRosterBuilderView() {
                              data-current-shift="${shift}"
                              data-is-manual="${isManual}"
                              style="cursor:pointer; display:inline-block; width:100%; padding:6px 4px; border-radius:6px; transition:all 0.15s; border:${isConflict ? '2px solid #ef4444' : isManual ? '1px solid #3b82f6' : '1px solid transparent'}; background:${isManual ? '#eff6ff' : 'transparent'};"
-                             title="${isConflict ? escapeHTML(cell.conflictReason) : isManual ? '🔒 Manually locked assignment' : 'Click or press Enter to edit'}">
+                             title="${isConflict ? escapeHTML(cell.conflictReason) : isManual ? 'ðŸ”’ Manually locked assignment' : 'Click or press Enter to edit'}">
                           <span class="badge ${badgeClass}" style="font-size:0.75rem; padding:3px 7px; display:inline-flex; align-items:center; gap:3px;">
-                            ${isManual ? '<span style="font-size:0.7rem;">🔒</span>' : ''}
+                            ${isManual ? '<span style="font-size:0.7rem;">ðŸ”’</span>' : ''}
                             ${shiftLabel}
                           </span>
-                          ${cell.assignmentSource === 'COPIED' ? '<div style="font-size:0.65rem; color:#6366f1;">📋 Copied</div>' : ''}
-                          ${cell.assignmentSource === 'SWAPPED' ? '<div style="font-size:0.65rem; color:#0284c7;">🔄 Swapped</div>' : ''}
-                          ${isConflict ? '<div style="font-size:0.65rem; color:#dc2626; font-weight:700;">⚠️ Conflict</div>' : ''}
+                          ${cell.assignmentSource === 'COPIED' ? '<div style="font-size:0.65rem; color:#6366f1;">ðŸ“‹ Copied</div>' : ''}
+                          ${cell.assignmentSource === 'SWAPPED' ? '<div style="font-size:0.65rem; color:#0284c7;">ðŸ”„ Swapped</div>' : ''}
+                          ${isConflict ? '<div style="font-size:0.65rem; color:#dc2626; font-weight:700;">âš ï¸ Conflict</div>' : ''}
                         </div>
                       </td>
                     `;
@@ -16363,7 +16361,7 @@ function openCopyRosterModal() {
       <div class="modal-box modal-content" style="max-width:540px; width:95%; position:relative; z-index:10001;">
         <div class="modal-header" style="border-bottom:1px solid #e2e8f0; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:1.3rem;">📋</span>
+            <span style="font-size:1.3rem;">ðŸ“‹</span>
             <h3 style="margin:0; font-size:1.15rem; font-weight:700;">Copy Week Roster Pattern</h3>
           </div>
           <button type="button" class="modal-close" onclick="document.getElementById('mbCopyModal').remove()" aria-label="Close">&times;</button>
@@ -16384,7 +16382,7 @@ function openCopyRosterModal() {
             </label>
             <label style="font-size:0.82rem; display:flex; align-items:center; gap:8px; cursor:pointer;">
               <input type="checkbox" id="mbCopyOverwriteManual">
-              <span style="color:#b91c1c; font-weight:600;">Overwrite existing manual locked shifts (🔒)</span>
+              <span style="color:#b91c1c; font-weight:600;">Overwrite existing manual locked shifts (ðŸ”’)</span>
             </label>
           </div>
 
@@ -16394,7 +16392,7 @@ function openCopyRosterModal() {
 
           <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #e2e8f0; padding-top:14px;">
             <button type="button" class="btn btn-secondary btn-sm" id="mbCopyPreviewBtn">
-              🔍 Preview Copy
+              ðŸ” Preview Copy
             </button>
             <div style="display:flex; gap:8px;">
               <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('mbCopyModal').remove()">Cancel</button>
@@ -16449,7 +16447,7 @@ function openCopyRosterModal() {
       toast(err.message || "Failed to preview copy", "error");
     } finally {
       previewBtn.disabled = false;
-      previewBtn.textContent = "🔍 Preview Copy";
+      previewBtn.textContent = "ðŸ” Preview Copy";
     }
   });
 
@@ -16521,7 +16519,7 @@ function openClearRosterModal() {
       <div class="modal-box modal-content" style="max-width:620px; width:95%; position:relative; z-index:10001; max-height:90vh; display:flex; flex-direction:column;">
         <div class="modal-header" style="border-bottom:1px solid #e2e8f0; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:10px;">
-            <span style="font-size:1.4rem;">🗑️</span>
+            <span style="font-size:1.4rem;">ðŸ—‘ï¸</span>
             <div>
               <h3 style="margin:0; font-size:1.15rem; color:#b91c1c; font-weight:700;">Clear Roster Assignments</h3>
               <span style="font-size:0.75rem; color:var(--text-muted);">Reset working shifts to OFF with durable Undo snapshot protection</span>
@@ -16627,7 +16625,7 @@ function openClearRosterModal() {
               </div>
             ` : `
               <div style="background:#fffbeb; border:1px solid #fef3c7; border-radius:6px; padding:8px 12px; font-size:0.8rem; color:#92400e;">
-                ⚠️ No cell currently selected. Please click any cell on the roster grid to focus it, or choose Mode A, B, or C above.
+                âš ï¸ No cell currently selected. Please click any cell on the roster grid to focus it, or choose Mode A, B, or C above.
               </div>
             `}
           </div>
@@ -16639,7 +16637,7 @@ function openClearRosterModal() {
 
           <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #e2e8f0; padding-top:14px;">
             <button type="button" class="btn btn-secondary btn-sm" id="mbClearPreviewBtn">
-              🔍 Preview Clear Impact
+              ðŸ” Preview Clear Impact
             </button>
             <div style="display:flex; gap:8px;">
               <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('mbClearModal').remove()">Cancel</button>
@@ -16748,7 +16746,7 @@ function openClearRosterModal() {
 
       previewBox.style.display = "block";
       previewBox.innerHTML = `
-        <div style="font-size:0.85rem; font-weight:700; color:#991b1b; margin-bottom:4px;">⚠️ Impact Preview:</div>
+        <div style="font-size:0.85rem; font-weight:700; color:#991b1b; margin-bottom:4px;">âš ï¸ Impact Preview:</div>
         <p style="font-size:0.82rem; margin:0 0 6px; color:#b91c1c;">${escapeHTML(res.summary)}</p>
         <div style="font-size:0.78rem; color:#7f1d1d; line-height:1.4;">${escapeHTML(res.warningMessage)}</div>
         <div style="margin-top:8px; font-size:0.78rem; font-weight:700; color:#1e293b; display:flex; gap:14px; flex-wrap:wrap;">
@@ -16761,7 +16759,7 @@ function openClearRosterModal() {
       toast(err.message || "Failed to preview clear", "error");
     } finally {
       previewBtn.disabled = false;
-      previewBtn.textContent = "🔍 Preview Clear Impact";
+      previewBtn.textContent = "ðŸ” Preview Clear Impact";
     }
   });
 
@@ -16829,7 +16827,7 @@ function openManualShiftSwapModal() {
       <div class="modal-box modal-content" style="max-width:620px; width:95%; position:relative; z-index:10001; max-height:90vh;">
         <div class="modal-header" style="border-bottom:1px solid #e2e8f0; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:1.3rem;">🔄</span>
+            <span style="font-size:1.3rem;">ðŸ”„</span>
             <div>
               <h3 style="margin:0; font-size:1.15rem; font-weight:700;">Shift Swap with Validation</h3>
               <span style="font-size:0.75rem; color:var(--text-muted);">Swap shifts between staff with automatic statutory & rest validation</span>
@@ -16872,7 +16870,7 @@ function openManualShiftSwapModal() {
 
           <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #e2e8f0; padding-top:14px;">
             <button type="button" class="btn btn-secondary btn-sm" id="mbSwapPreviewBtn">
-              🔍 Validate Swap
+              ðŸ” Validate Swap
             </button>
             <div style="display:flex; gap:8px;">
               <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('mbSwapModal').remove()">Cancel</button>
@@ -16923,7 +16921,7 @@ function openManualShiftSwapModal() {
 
       previewBox.innerHTML = `
         <div style="font-size:0.85rem; font-weight:700; margin-bottom:6px; color:${hasConflicts ? '#991b1b' : '#166534'};">
-          ${hasConflicts ? '⚠️ Validation Issues Detected:' : '✓ Swap Valid & Compliant:'}
+          ${hasConflicts ? 'âš ï¸ Validation Issues Detected:' : 'âœ“ Swap Valid & Compliant:'}
         </div>
         <div style="font-size:0.8rem; line-height:1.4; color:#1e293b; margin-bottom:6px;">
           <div><strong>${escapeHTML(res.employeeAName)}:</strong> ${res.originalShiftA} &rarr; <strong>${res.proposedShiftA}</strong> (${formatDate(res.dateA)})</div>
@@ -16940,7 +16938,7 @@ function openManualShiftSwapModal() {
       toast(err.message || "Failed to validate swap", "error");
     } finally {
       previewBtn.disabled = false;
-      previewBtn.textContent = "🔍 Validate Swap";
+      previewBtn.textContent = "ðŸ” Validate Swap";
     }
   });
 
@@ -16985,7 +16983,7 @@ function openWeekComparisonModal() {
       <div class="modal-box modal-content" style="max-width:980px; width:95%; position:relative; z-index:10001; max-height:90vh; display:flex; flex-direction:column;">
         <div class="modal-header" style="border-bottom:1px solid #e2e8f0; padding:16px 20px; display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:10px;">
-            <span style="font-size:1.4rem;">🔍</span>
+            <span style="font-size:1.4rem;">ðŸ”</span>
             <div>
               <h3 style="margin:0; font-size:1.15rem; color:var(--text-main); font-weight:700;">Compare Roster Weeks</h3>
               <span style="font-size:0.78rem; color:var(--text-muted);">Side-by-side schedule diff between baseline and target weeks</span>
@@ -17128,19 +17126,19 @@ function openCellShiftModal(employeeId, date, currentShift, isManual) {
           <label style="font-size:0.8rem; font-weight:700; display:block; margin-bottom:8px;">Select Shift (Authoritative Level 1 Assignment):</label>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px;">
             <button type="button" class="btn btn-secondary btn-sm mb-shift-pick-btn ${currentShift === 'MORNING' ? 'btn-primary' : ''}" data-shift="MORNING" style="text-align:left; padding:8px 10px;">
-              🌅 Morning
+              ðŸŒ… Morning
             </button>
             <button type="button" class="btn btn-secondary btn-sm mb-shift-pick-btn ${currentShift === 'GENERAL' ? 'btn-primary' : ''}" data-shift="GENERAL" style="text-align:left; padding:8px 10px;">
-              🏢 General
+              ðŸ¢ General
             </button>
             <button type="button" class="btn btn-secondary btn-sm mb-shift-pick-btn ${currentShift === 'EVENING' ? 'btn-primary' : ''}" data-shift="EVENING" style="text-align:left; padding:8px 10px;">
-              🌆 Evening
+              ðŸŒ† Evening
             </button>
             <button type="button" class="btn btn-secondary btn-sm mb-shift-pick-btn ${currentShift === 'NIGHT' ? 'btn-primary' : ''}" data-shift="NIGHT" style="text-align:left; padding:8px 10px;">
-              🌙 Night
+              ðŸŒ™ Night
             </button>
             <button type="button" class="btn btn-secondary btn-sm mb-shift-pick-btn ${currentShift === 'OFF' ? 'btn-primary' : ''}" data-shift="OFF" style="grid-column:span 2; text-align:left; padding:8px 10px;">
-              💤 Weekly OFF
+              ðŸ’¤ Weekly OFF
             </button>
           </div>
 
@@ -17152,7 +17150,7 @@ function openCellShiftModal(employeeId, date, currentShift, isManual) {
           ${isManual ? `
             <div style="border-top:1px solid #e2e8f0; padding-top:12px; margin-top:8px;">
               <button type="button" class="btn btn-ghost btn-sm" id="mbClearManualLockBtn" style="color:var(--danger, #ef4444); width:100%;">
-                🔓 Clear Manual Lock (Reset to Auto)
+                ðŸ”“ Clear Manual Lock (Reset to Auto)
               </button>
             </div>
           ` : ''}
@@ -17227,12 +17225,12 @@ function renderManualValidationPanel(matrix) {
     <div class="roster-validation-panel ${panelClass} ${isCollapsed ? 'is-collapsed' : ''}" id="manualRosterValPanel" style="margin:16px 22px 0;">
       <div class="val-panel-header">
         <div class="val-panel-title-group">
-          <h3>📋 Roster Draft — Validation Status</h3>
+          <h3>ðŸ“‹ Roster Draft â€” Validation Status</h3>
           ${criticalCount > 0 
-            ? `<span class="val-badge val-badge-error">⚠️ ${criticalCount} Conflict${criticalCount > 1 ? 's' : ''} Detected • RESOLUTION REQUIRED</span>`
+            ? `<span class="val-badge val-badge-error">âš ï¸ ${criticalCount} Conflict${criticalCount > 1 ? 's' : ''} Detected â€¢ RESOLUTION REQUIRED</span>`
             : (warningList.length > 0 
-              ? `<span class="val-badge val-badge-warning">⚠️ 0 Errors, ${warningList.length} Warning${warningList.length > 1 ? 's' : ''} • READY TO PUBLISH</span>`
-              : `<span class="val-badge val-badge-passed">✓ All Mandatory Rules Passed (0 Issues) • READY TO PUBLISH</span>`)}
+              ? `<span class="val-badge val-badge-warning">âš ï¸ 0 Errors, ${warningList.length} Warning${warningList.length > 1 ? 's' : ''} â€¢ READY TO PUBLISH</span>`
+              : `<span class="val-badge val-badge-passed">âœ“ All Mandatory Rules Passed (0 Issues) â€¢ READY TO PUBLISH</span>`)}
         </div>
         <div class="val-metrics-summary">
           <span>Status: <strong>${matrix.status || 'DRAFT'}</strong></span>
@@ -17244,7 +17242,7 @@ function renderManualValidationPanel(matrix) {
                 aria-expanded="${!isCollapsed}"
                 aria-controls="manualValPanelContent"
                 title="${isCollapsed ? 'Expand Validation Panel' : 'Collapse Validation Panel'}">
-          ${isCollapsed ? '➕ Expand Details' : '➖ Collapse Details'}
+          ${isCollapsed ? 'âž• Expand Details' : 'âž– Collapse Details'}
         </button>
       </div>
 
@@ -17252,7 +17250,7 @@ function renderManualValidationPanel(matrix) {
         ${(criticalCount > 0 || warningList.length > 0) ? `
           <div style="padding:14px 20px; background:#fef2f2; border-top:1px solid #fee2e2;">
             <div style="font-weight:700; color:#b91c1c; font-size:0.88rem; margin-bottom:6px;">
-              ${criticalCount > 0 ? '⚠️ Rule Violations Requiring Resolution:' : 'ℹ️ Advisory Notices:'}
+              ${criticalCount > 0 ? 'âš ï¸ Rule Violations Requiring Resolution:' : 'â„¹ï¸ Advisory Notices:'}
             </div>
             <ul style="margin:0; padding-left:22px; color:#991b1b; font-size:0.84rem; line-height:1.5;">
               ${warningList.map(w => `<li>${escapeHTML(w)}</li>`).join('')}
@@ -17261,7 +17259,7 @@ function renderManualValidationPanel(matrix) {
         ` : `
           <div style="padding: 12px 18px; font-size: 0.84rem; color: #065f46; background: #f0fdf4; display: flex; align-items: center; justify-content: space-between;">
             <div>
-              <strong>✓ All mandatory business rules are satisfied!</strong> Minimum staffing, rest intervals, and statutory protections are compliant.
+              <strong>âœ“ All mandatory business rules are satisfied!</strong> Minimum staffing, rest intervals, and statutory protections are compliant.
             </div>
           </div>
         `}
@@ -17269,3 +17267,5 @@ function renderManualValidationPanel(matrix) {
     </div>
   `;
 }
+
+

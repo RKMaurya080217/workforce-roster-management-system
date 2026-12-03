@@ -26,6 +26,7 @@ public class EmployeeController {
 		this.employeeService = employeeService;
 	}
 
+	@PreAuthorize("hasAuthority('ROLE_ADMIN')")
 	@GetMapping
 	public ResponseEntity<List<EmployeeResponse>> all() {
 		return ResponseEntity.ok(employeeService.all());
@@ -57,22 +58,26 @@ public class EmployeeController {
 		return ResponseEntity.ok(employeeService.getById(id));
 	}
 
+	@PreAuthorize("hasAuthority('ROLE_ADMIN')")
 	@PostMapping
 	public ResponseEntity<EmployeeResponse> create(@Valid @RequestBody EmployeeRequest request) {
 		return ResponseEntity.status(HttpStatus.CREATED).body(employeeService.create(request));
 	}
 
+	@PreAuthorize("hasAuthority('ROLE_ADMIN')")
 	@PutMapping("/{id}")
 	public ResponseEntity<EmployeeResponse> update(@PathVariable("id") Long id, @Valid @RequestBody EmployeeRequest request) {
 		return ResponseEntity.ok(employeeService.update(id, request));
 	}
 
+	@PreAuthorize("hasAuthority('ROLE_ADMIN')")
 	@DeleteMapping("/{id}")
 	public ResponseEntity<Void> delete(@PathVariable("id") Long id) {
 		employeeService.delete(id);
 		return ResponseEntity.noContent().build();
 	}
 
+	@PreAuthorize("hasAuthority('ROLE_ADMIN')")
 	@PutMapping("/{id}/toggle")
 	public ResponseEntity<Void> toggle(@PathVariable("id") Long id) {
 		employeeService.toggleStatus(id);

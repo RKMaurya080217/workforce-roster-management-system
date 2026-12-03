@@ -90,7 +90,7 @@ public class NotificationController {
         if (userRepository == null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "User repository unavailable"));
         }
-        User user = userRepository.findByUsername(username).orElse(null);
+        User user = userRepository.findByUsernameIgnoreCase(username).orElse(null);
         if (user == null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "User record not found"));
         }

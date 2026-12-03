@@ -192,7 +192,19 @@ public class EmployeePreferenceService {
         }
     }
 
+    public Long getPreferenceOwnerEmployeeId(Long preferenceId) {
+        EmployeePreference pref = preferenceRepository.findById(preferenceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Preference not found with id: " + preferenceId));
+        if (pref.getEmployee() == null) {
+            throw new ResourceNotFoundException("Preference owner not found for id: " + preferenceId);
+        }
+        return pref.getEmployee().getId();
+    }
+
     public PreferenceResponse submitPreference(Long employeeId, PreferenceSubmitRequest req, String username) {
+        if (req.effectiveFrom() != null && req.effectiveTo() != null && req.effectiveTo().isBefore(req.effectiveFrom())) {
+            throw new BusinessException("Effective end date cannot be before effective start date.");
+        }
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
 
@@ -253,6 +265,9 @@ public class EmployeePreferenceService {
     }
 
     public PreferenceResponse updatePreference(Long employeeId, Long preferenceId, PreferenceSubmitRequest req, String username) {
+        if (req.effectiveFrom() != null && req.effectiveTo() != null && req.effectiveTo().isBefore(req.effectiveFrom())) {
+            throw new BusinessException("Effective end date cannot be before effective start date.");
+        }
         EmployeePreference pref = preferenceRepository.findById(preferenceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Preference not found with id: " + preferenceId));
 

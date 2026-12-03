@@ -182,7 +182,11 @@ public class RosterScenarioTest {
             long offCount = response.assignments().stream()
                     .filter(a -> a.employeeId().equals(emp.getId()) && a.weeklyOff())
                     .count();
-            assertEquals(1, offCount, "Employee " + emp.getEmployeeCode() + " must have exactly 1 weekly off");
+            boolean worksSundayNight = response.assignments().stream()
+                    .anyMatch(a -> a.employeeId().equals(emp.getId()) && a.rosterDate().equals(LocalDate.of(2026, 9, 7).plusDays(6))
+                            && a.shiftType() == ShiftType.NIGHT);
+            long expected = worksSundayNight ? 0L : 1L;
+            assertEquals(expected, offCount, "Employee " + emp.getEmployeeCode() + " must have " + expected + " weekly off (0 if Sunday Night)");
         }
     }
 

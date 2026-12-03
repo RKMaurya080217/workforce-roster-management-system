@@ -56,15 +56,17 @@ public class Batch15CombinedFeaturesTest {
 
     @org.junit.jupiter.api.BeforeEach
     void setUpTestData() {
-        if (cycleRepository.count() == 0) {
-            LocalDate monday = LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
-            RosterCycle cycle = new RosterCycle();
-            cycle.setStartDate(monday);
-            cycle.setEndDate(monday.plusDays(6));
-            cycle.setStatus(RosterStatus.PUBLISHED);
-            cycle.setGenerationMode(GenerationMode.AUTOMATIC);
-            cycle.setGeneratedAt(java.time.LocalDateTime.now());
-            cycle = cycleRepository.save(cycle);
+        LocalDate monday = LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+        if (assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(monday, monday.plusDays(6)).isEmpty()) {
+            RosterCycle cycle = cycleRepository.findByStartDateAndEndDate(monday, monday.plusDays(6)).orElseGet(() -> {
+                RosterCycle c = new RosterCycle();
+                c.setStartDate(monday);
+                c.setEndDate(monday.plusDays(6));
+                c.setStatus(RosterStatus.PUBLISHED);
+                c.setGenerationMode(GenerationMode.AUTOMATIC);
+                c.setGeneratedAt(java.time.LocalDateTime.now());
+                return cycleRepository.save(c);
+            });
 
             List<Employee> emps = employeeRepository.findAll();
             Shift morning = shiftRepository.findByShiftType(ShiftType.MORNING).orElse(null);

@@ -234,12 +234,19 @@ class RosterServiceTest {
         RosterCycleResponse response = rosterService.generateWeeklyRoster(startDate);
 
         assertNotNull(response);
-        // Each employee should have exactly 1 weekly off during the 7-day cycle
+        // Each employee should have exactly 1 weekly off during the 7-day cycle (0 for Sunday night worker whose recovery off is Monday of next cycle)
         for (Employee emp : testEmployees) {
             long offCount = response.assignments().stream()
                     .filter(a -> a.employeeId().equals(emp.getId()) && a.weeklyOff())
                     .count();
-            assertTrue(offCount >= 1 && offCount <= 2, "Employee " + emp.getEmployeeCode() + " should have at least 1 weekly off (up to 2 for night recovery)");
+            boolean worksSundayNight = response.assignments().stream()
+                    .anyMatch(a -> a.employeeId().equals(emp.getId()) && a.rosterDate().equals(startDate.plusDays(6))
+                            && a.shiftType() == ShiftType.NIGHT);
+            if (worksSundayNight) {
+                assertEquals(0, offCount, "Employee " + emp.getEmployeeCode() + " assigned Sunday Night receives 0 weekly offs in current cycle (recovery off deferred to Monday of next cycle)");
+            } else {
+                assertTrue(offCount >= 1 && offCount <= 2, "Employee " + emp.getEmployeeCode() + " should have at least 1 weekly off (up to 2 for night recovery)");
+            }
         }
     }
 

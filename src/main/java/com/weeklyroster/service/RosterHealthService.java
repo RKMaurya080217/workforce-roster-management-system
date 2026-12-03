@@ -88,7 +88,7 @@ public class RosterHealthService {
                     1, 0, 0, 0, 0, conflicts,
                     0.0, 0.0, "0 / 0", "INVALID",
                     0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    "INVALID â€” HARD CONSTRAINT FAILURE",
+                    "INVALID — HARD CONSTRAINT FAILURE",
                     Map.of("Coverage", "FAILED", "12-hour Rest", "FAILED", "Night Rule", "FAILED", "Female Shift Restrictions", "FAILED", "Approved Leave", "FAILED"),
                     null, null, null, null, null
             );
@@ -188,13 +188,20 @@ public class RosterHealthService {
                     ));
                 }
             }
-            if (!isWeekend && generalCount < 1) {
+            if (!isWeekend && workingCountOnDate >= 4 && generalCount < 1) {
                 dayOk = false;
                 conflicts.add(new ConflictItem(
                         date, null, "General Staffing", ShiftType.GENERAL,
                         "MIN_COVERAGE_GENERAL", "0 assigned", ">= 1 assigned",
                         "General shift has 0 assigned staff on " + date,
                         "HIGH", "Assign at least 1 employee to General shift", false
+                ));
+            } else if (!isWeekend && workingCountOnDate > 0 && workingCountOnDate <= 3 && generalCount < 1) {
+                conflicts.add(new ConflictItem(
+                        date, null, "General Staffing", ShiftType.GENERAL,
+                        "MIN_COVERAGE_GENERAL", "0 assigned", ">= 1 assigned",
+                        "General shift unstaffed on " + date + " due to limited available working staff (" + workingCountOnDate + ")",
+                        "WARNING", "Review staffing capacity", false
                 ));
             }
             if (eveningCount < 1) {
@@ -208,7 +215,9 @@ public class RosterHealthService {
                 ));
             }
             if (nightCount == 0) {
-                if (nightCapacityShortage) {
+                boolean is5DayWeekendNight = (workingDays == 5 && isWeekend);
+                boolean is6DayUnrequestedSundayNight = (workingDays == 6 && date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY);
+                if (nightCapacityShortage || is5DayWeekendNight || is6DayUnrequestedSundayNight) {
                     conflicts.add(new ConflictItem(
                             date, null, "Night Staffing", ShiftType.NIGHT,
                             "MIN_COVERAGE_NIGHT", "0 assigned", "1 assigned",
@@ -313,9 +322,13 @@ public class RosterHealthService {
                 } else if (isWeeklyOff) {
                     weeklyOffCount++;
                     offDates.add(d);
+                } else if (cur.getShift() == null) {
+                    weeklyOffCount++;
+                    offDates.add(d);
                 } else {
                     dutyDays++;
-                    ShiftType curType = cur.getShift().getShiftType();
+                    Shift curShift = cur.getShift();
+                    ShiftType curType = curShift.getShiftType();
                     dutyHours += (curType == ShiftType.NIGHT ? 9 : 8);
                     if (isWeekend) weekendCount++;
 
@@ -338,15 +351,19 @@ public class RosterHealthService {
                         ));
                     }
 
-                    // Rest Rule check with subsequent day
+                    // Rest Rule check with subsequent consecutive calendar day
                     if (i < empAssignments.size() - 1) {
                         RosterAssignment next = empAssignments.get(i + 1);
-                        boolean isNextOff = next.isWeeklyOff() || next.isOnLeave() || next.getShift() == null || next.getShift().getShiftType() == ShiftType.OFF;
+                        boolean isConsecutiveDay = next.getRosterDate() != null && d != null
+                                && next.getRosterDate().equals(d.plusDays(1));
+                        boolean isNextOff = !isConsecutiveDay || next.isWeeklyOff() || next.isOnLeave()
+                                || next.getShift() == null || next.getShift().getShiftType() == ShiftType.OFF;
                         if (!isNextOff) {
                             totalTransitionsChecked++;
-                            ShiftType nextType = next.getShift().getShiftType();
+                            Shift nextShift = next.getShift();
+                            ShiftType nextType = nextShift.getShiftType();
 
-                                                        // BATCH 109/128: Night shift strict rule: Every Night duty block must be followed by Weekly OFF
+                            // Night shift strict rule: Every Night duty block must be followed by Weekly OFF
                             if (curType == ShiftType.NIGHT && nextType != ShiftType.NIGHT) {
                                 restOk = false;
                                 nightLimitOk = false;
@@ -359,18 +376,36 @@ public class RosterHealthService {
                                 ));
                             } else if (curType == ShiftType.NIGHT && nextType == ShiftType.NIGHT) {
                                 validRestTransitionsCount++;
-                            }
-                            // Evening (ends 22:00) -> Morning (07:00) = 9h rest
-                            else if (curType == ShiftType.EVENING && nextType == ShiftType.MORNING) {
-                                restOk = false;
-                                conflicts.add(new ConflictItem(
-                                        next.getRosterDate(), emp.getId(), empName, nextType,
-                                        "REST_INTERVAL_12H", "9h rest (EVENING -> MORNING)", ">= 12h rest",
-                                        "Evening shift followed by Morning shift violates 12h rest rule (9h rest)",
-                                        "CRITICAL", "Reassign morning shift to general or evening duty", false
-                                ));
                             } else {
-                                validRestTransitionsCount++;
+                                boolean restViolation = false;
+                                long restMins = -1;
+                                if (curShift.getStartTime() != null && curShift.getEndTime() != null
+                                        && nextShift.getStartTime() != null && nextShift.getEndTime() != null) {
+                                    java.time.LocalDateTime end1 = d.atTime(curShift.getEndTime());
+                                    if (curShift.isOvernight() || curShift.getEndTime().isBefore(curShift.getStartTime())) {
+                                        end1 = end1.plusDays(1);
+                                    }
+                                    java.time.LocalDateTime start2 = next.getRosterDate().atTime(nextShift.getStartTime());
+                                    restMins = java.time.Duration.between(end1, start2).toMinutes();
+                                    restViolation = restMins < 720;
+                                } else {
+                                    restViolation = (curType == ShiftType.EVENING && (nextType == ShiftType.MORNING || nextType == ShiftType.GENERAL));
+                                    restMins = (nextType == ShiftType.GENERAL) ? 690 : 540;
+                                }
+
+                                if (restViolation) {
+                                    restOk = false;
+                                    long hours = Math.max(0, restMins / 60);
+                                    long mins = Math.abs(restMins % 60);
+                                    conflicts.add(new ConflictItem(
+                                            next.getRosterDate(), emp.getId(), empName, nextType,
+                                            "REST_INTERVAL_12H", hours + "h " + mins + "m rest (" + curType + " -> " + nextType + ")", ">= 12h rest",
+                                            curType + " shift followed by " + nextType + " violates 12h rest rule (" + hours + "h " + mins + "m rest)",
+                                            "CRITICAL", "Ensure at least 12h rest interval between consecutive shifts", false
+                                    ));
+                                } else {
+                                    validRestTransitionsCount++;
+                                }
                             }
                         }
                     }
@@ -396,6 +431,32 @@ public class RosterHealthService {
             // BATCH 92: Authoritative Weekly OFF check: expectedWeeklyOffs = 7 - workingDays (5-day: 2 offs, 6-day: 1 off)
             int expectedOffs = (cycle != null) ? cycle.getExpectedWeeklyOffs() : 1;
             int targetOffs = Math.min(expectedOffs, Math.max(0, 7 - leaveCount - holidayCount));
+            boolean worksSundayNightBefore = false;
+            if (assignmentRepository != null && cycle != null && cycle.getStartDate() != null) {
+                List<RosterAssignment> prevWorked = assignmentRepository.findWorkedAssignmentsBefore(emp.getId(), cycle.getStartDate());
+                if (!prevWorked.isEmpty() && prevWorked.get(0).getRosterDate() != null
+                        && prevWorked.get(0).getRosterDate().equals(cycle.getStartDate().minusDays(1))
+                        && prevWorked.get(0).getShift() != null && prevWorked.get(0).getShift().getShiftType() == ShiftType.NIGHT) {
+                    worksSundayNightBefore = true;
+                }
+            }
+            boolean worksSundayNight = (cycle != null && cycle.getEndDate() != null) && empAssignments.stream()
+                    .anyMatch(a -> a.getRosterDate().equals(cycle.getEndDate()) && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean worksSaturdayNight = (cycle != null && cycle.getEndDate() != null) && empAssignments.stream()
+                    .anyMatch(a -> a.getRosterDate().equals(cycle.getEndDate().minusDays(1)) && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+
+            if (expectedOffs == 1) {
+                if (worksSundayNight) {
+                    targetOffs = worksSundayNightBefore ? 1 : 0;
+                }
+            } else if (expectedOffs == 2) {
+                if (worksSaturdayNight && !worksSundayNight) {
+                    targetOffs = worksSundayNightBefore ? 2 : 1;
+                } else if (worksSundayNight) {
+                    targetOffs = worksSundayNightBefore ? 1 : 0;
+                }
+            }
+
             long postNightOffCount = 0;
             for (int idx = 0; idx < empAssignments.size(); idx++) {
                 RosterAssignment curA = empAssignments.get(idx);
@@ -407,15 +468,12 @@ public class RosterHealthService {
                         if (!prevA.isWeeklyOff() && !prevA.isOnLeave() && prevA.getShift() != null && prevA.getShift().getShiftType() == ShiftType.NIGHT) {
                             postNightOffCount++;
                         }
-                    } else if (assignmentRepository != null && cycle != null && cycle.getStartDate() != null && curA.getRosterDate().equals(cycle.getStartDate())) {
-                        List<RosterAssignment> prevWorked = assignmentRepository.findWorkedAssignmentsBefore(emp.getId(), cycle.getStartDate());
-                        if (!prevWorked.isEmpty() && prevWorked.get(0).getShift() != null && prevWorked.get(0).getShift().getShiftType() == ShiftType.NIGHT) {
-                            postNightOffCount++;
-                        }
+                    } else if (worksSundayNightBefore && curA.getRosterDate().equals(cycle.getStartDate())) {
+                        postNightOffCount++;
                     }
                 }
             }
-            int allowableMaxOffs = (expectedOffs == 1) ? 1 : Math.max(targetOffs, (int) postNightOffCount);
+            int allowableMaxOffs = (expectedOffs == 1 && targetOffs == 0) ? 0 : ((expectedOffs == 1) ? 1 : Math.max(targetOffs, expectedOffs));
             boolean empOffCompliant = (weeklyOffCount >= targetOffs && weeklyOffCount <= allowableMaxOffs) || (leaveCount + holidayCount >= 7);
             if (weeklyOffCount > allowableMaxOffs && (leaveCount + holidayCount) < 7) {
                 weeklyOffOk = false;
@@ -525,7 +583,7 @@ public class RosterHealthService {
 
                     if (prevPrevType != null && prevPrevType == curType && lastType != curType) {
                         continuityIssues.add(new RosterHealthReport.ContinuityIssueItem(
-                                empName, prevPrevType.name().substring(0, 1) + " â†’ " + lastType.name().substring(0, 1) + " â†’ " + curType.name().substring(0, 1),
+                                empName, prevPrevType.name().substring(0, 1) + " -> " + lastType.name().substring(0, 1) + " -> " + curType.name().substring(0, 1),
                                 "Frequent switching pattern on " + a.getRosterDate()
                         ));
                     }
@@ -564,10 +622,10 @@ public class RosterHealthService {
 
             if (reason.toLowerCase().contains("preferred")) {
                 prefCompatibleCount++;
-                prefItems.add(new RosterHealthReport.PreferenceDetailItem(empName, empCode, a.getRosterDate(), stName, "PREFERRED", "âœ“ Preferred shift"));
+                prefItems.add(new RosterHealthReport.PreferenceDetailItem(empName, empCode, a.getRosterDate(), stName, "PREFERRED", "Preferred shift"));
             } else if (reason.toLowerCase().contains("avoid")) {
                 prefConflictCount++;
-                prefItems.add(new RosterHealthReport.PreferenceDetailItem(empName, empCode, a.getRosterDate(), stName, "AVOIDED", "âš  Avoided shift assigned for coverage"));
+                prefItems.add(new RosterHealthReport.PreferenceDetailItem(empName, empCode, a.getRosterDate(), stName, "AVOIDED", "Avoided shift assigned for coverage"));
             } else {
                 prefCompatibleCount++;
                 prefItems.add(new RosterHealthReport.PreferenceDetailItem(empName, empCode, a.getRosterDate(), stName, "COMPATIBLE", "Operational duty within skills"));
@@ -607,7 +665,7 @@ public class RosterHealthService {
         String overallValidationStatus;
         if (hasHardConstraintFailure) {
             overallValidationStatus = "INVALID";
-            healthScoreStatus = "INVALID â€” HARD CONSTRAINT FAILURE";
+            healthScoreStatus = "INVALID — HARD CONSTRAINT FAILURE";
         } else {
             overallValidationStatus = highCount > 0 ? "WARNING" : "VALID";
             if (healthScore >= 90.0) {
@@ -648,8 +706,8 @@ public class RosterHealthService {
         RosterHealthReport.WorkloadHealthDetails workloadDetails = new RosterHealthReport.WorkloadHealthDetails(workloadItems);
 
         String nightMsg = femaleNightCount == 0
-                ? "âœ“ Eligible male employees received required Night allocation. Female staff have 0 night duties."
-                : "ðŸ”´ Night allocation conflict: Female employee assigned to night shift.";
+                ? "Eligible male employees received required Night allocation. Female staff have 0 night duties."
+                : "Night allocation conflict: Female employee assigned to night shift.";
         RosterHealthReport.NightHealthDetails nightDetails = new RosterHealthReport.NightHealthDetails(
                 totalNightDuties, nightItems, femaleNightCount, femaleNightCount == 0 && compliantMales == nightItems.size(), nightMsg
         );

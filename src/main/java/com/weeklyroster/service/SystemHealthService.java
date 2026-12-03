@@ -49,6 +49,32 @@ public class SystemHealthService {
         this.environment = environment;
     }
 
+    public SystemHealthResponse getPublicHealth() {
+        String dbStatus = "FAILED";
+        try (Connection conn = dataSource.getConnection()) {
+            if (conn.isValid(2)) {
+                dbStatus = "HEALTHY";
+            }
+        } catch (Exception ignored) {
+            dbStatus = "FAILED";
+        }
+        String overall = "HEALTHY".equals(dbStatus) ? "HEALTHY" : "DEGRADED";
+        List<ComponentHealth> components = List.of(
+                new ComponentHealth("Application", "HEALTHY", "Service online", ""),
+                new ComponentHealth("Database", dbStatus, "HEALTHY".equals(dbStatus) ? "Connected" : "Unavailable", "")
+        );
+        return new SystemHealthResponse(
+                overall,
+                LocalDateTime.now(),
+                "1.0.0",
+                "restricted",
+                "managed",
+                "configured",
+                timezone,
+                components
+        );
+    }
+
     public SystemHealthResponse getSystemHealth() {
         List<ComponentHealth> components = new ArrayList<>();
         boolean hasFailure = false;
@@ -139,7 +165,7 @@ public class SystemHealthService {
         return new SystemHealthResponse(
                 overall,
                 LocalDateTime.now(),
-                "2.8.5",
+                "1.0.0",
                 currentProfile,
                 dbType,
                 emailProviderStatus,

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 @Table(name = "leave_requests", indexes = {
         @Index(name = "idx_leave_employee_status", columnList = "employee_id, status"),
         @Index(name = "idx_leave_status", columnList = "status"),
-        @Index(name = "idx_leave_dates", columnList = "startDate, endDate")
+        @Index(name = "idx_leave_dates", columnList = "start_date, end_date")
 })
 public class LeaveRequest {
     @Id

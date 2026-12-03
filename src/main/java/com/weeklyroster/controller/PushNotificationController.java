@@ -37,7 +37,7 @@ public class PushNotificationController {
         if (auth == null || !auth.isAuthenticated()) {
             throw new org.springframework.security.access.AccessDeniedException("Authentication required");
         }
-        return userRepository.findByUsername(auth.getName())
+        return userRepository.findByUsernameIgnoreCase(auth.getName())
                 .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("User record not found"));
     }
 

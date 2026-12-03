@@ -95,8 +95,10 @@ public class ExportCenterService {
             case "WEEKLY_ROSTER" -> {
                 title = "WRMS Weekly Roster Export (" + start + " to " + end + ")";
                 rows.add(new String[]{"Date", "Employee Code", "Employee Name", "Gender", "Shift Type", "Shift Timing", "Status", "Overridden"});
-                List<RosterAssignment> assignments = assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(start, end);
-                if (assignments.isEmpty() && req.cycleId() == null) {
+                List<RosterAssignment> assignments = (req.cycleId() != null)
+                        ? assignmentRepository.findByCycleIdOrderByRosterDateAsc(req.cycleId())
+                        : assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(start, end);
+                if (assignments.isEmpty() && req.cycleId() == null && req.startDate() == null && req.endDate() == null) {
                     List<RosterCycle> cycles = cycleRepository.findAll();
                     for (int i = cycles.size() - 1; i >= 0; i--) {
                         RosterCycle c = cycles.get(i);
@@ -111,8 +113,17 @@ public class ExportCenterService {
                     }
                 }
                 for (RosterAssignment a : assignments) {
-                    Employee e = a.getEmployee();
+                    if (req.employeeId() != null && (a.getEmployee() == null || !a.getEmployee().getId().equals(req.employeeId()))) {
+                        continue;
+                    }
                     Shift s = a.getShift();
+                    if (req.shiftType() != null && !req.shiftType().isBlank()) {
+                        String actualType = a.isOnLeave() ? "LEAVE" : (a.isWeeklyOff() ? "OFF" : (s != null && s.getShiftType() != null ? s.getShiftType().name() : "OFF"));
+                        if (!req.shiftType().trim().equalsIgnoreCase(actualType)) {
+                            continue;
+                        }
+                    }
+                    Employee e = a.getEmployee();
                     String statusStr = a.isOnLeave() ? "ON_LEAVE" : (a.isWeeklyOff() ? "WEEKLY_OFF" : "WORKING");
                     String timingStr = (s != null && !a.isWeeklyOff() && !a.isOnLeave()) ? s.getTimingDisplay() : "-";
                     rows.add(new String[]{
@@ -130,8 +141,10 @@ public class ExportCenterService {
             case "EMPLOYEE_SCHEDULE" -> {
                 title = "WRMS Employee Work Schedule (" + start + " to " + end + ")";
                 rows.add(new String[]{"Employee Code", "Employee Name", "Email", "Date", "Shift", "Working/Off", "Notes"});
-                List<RosterAssignment> assignments = assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(start, end);
-                if (assignments.isEmpty() && req.cycleId() == null) {
+                List<RosterAssignment> assignments = (req.cycleId() != null)
+                        ? assignmentRepository.findByCycleIdOrderByRosterDateAsc(req.cycleId())
+                        : assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(start, end);
+                if (assignments.isEmpty() && req.cycleId() == null && req.startDate() == null && req.endDate() == null) {
                     List<RosterCycle> cycles = cycleRepository.findAll();
                     for (int i = cycles.size() - 1; i >= 0; i--) {
                         RosterCycle c = cycles.get(i);
@@ -146,6 +159,12 @@ public class ExportCenterService {
                     }
                 }
                 for (RosterAssignment a : assignments) {
+                    if (req.shiftType() != null && !req.shiftType().isBlank()) {
+                        String actualType = a.isOnLeave() ? "LEAVE" : (a.isWeeklyOff() ? "OFF" : (a.getShift() != null && a.getShift().getShiftType() != null ? a.getShift().getShiftType().name() : "OFF"));
+                        if (!req.shiftType().trim().equalsIgnoreCase(actualType)) {
+                            continue;
+                        }
+                    }
                     if (req.employeeId() == null || (a.getEmployee() != null && a.getEmployee().getId().equals(req.employeeId()))) {
                         Employee e = a.getEmployee();
                         Shift s = a.getShift();
@@ -182,7 +201,7 @@ public class ExportCenterService {
                 title = "WRMS Leave Register (" + start + " to " + end + ")";
                 rows.add(new String[]{"Leave ID", "Employee Code", "Employee Name", "Start Date", "End Date", "Reason", "Status", "Requested At", "Reviewed At"});
                 List<LeaveRequest> leaves = leaveRequestRepository.findByStartDateLessThanEqualAndEndDateGreaterThanEqual(end, start);
-                if (leaves.isEmpty()) {
+                if (leaves.isEmpty() && req.startDate() == null && req.endDate() == null) {
                     leaves = leaveRequestRepository.findAll();
                 }
                 for (LeaveRequest l : leaves) {
@@ -367,8 +386,8 @@ public class ExportCenterService {
 
         for (String[] row : rows) {
             for (int i = 0; i < row.length; i++) {
-                String val = row[i] != null ? row[i] : "";
-                if (val.contains(",") || val.contains("\"") || val.contains("\n")) {
+                String val = sanitizeCsvCell(row[i] != null ? row[i] : "");
+                if (val.contains(",") || val.contains("\"") || val.contains("\n") || val.contains("\r")) {
                     sb.append("\"").append(val.replace("\"", "\"\"")).append("\"");
                 } else {
                     sb.append(val);
@@ -378,6 +397,15 @@ public class ExportCenterService {
             sb.append("\r\n");
         }
         return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String sanitizeCsvCell(String val) {
+        if (val == null || val.isEmpty()) return "";
+        char c = val.charAt(0);
+        if (c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r') {
+            return "'" + val;
+        }
+        return val;
     }
 
     private String truncate(String s, int max) {

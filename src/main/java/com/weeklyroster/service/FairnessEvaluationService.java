@@ -539,7 +539,7 @@ public class FairnessEvaluationService {
             solverStatus = "SEARCH_TIMEOUT_FALLBACK";
         }
 
-        explanations.add(String.format("Overall fairness score: %d/6000 (Fairness: %s)", totalScore, fair ? "EXCELLENT" : "ACCEPTABLE"));
+        explanations.add(String.format("Overall fairness score: %d/6900 (Fairness: %s)", totalScore, fair ? "EXCELLENT" : "ACCEPTABLE"));
         explanations.add(String.format("Solver status: %s | Mandatory rule violations: %d", solverStatus, mandatoryViolations.size()));
         explanations.add(String.format("Preference satisfaction rate: %.1f%% (%d of %d active preferences fulfilled)",
                 overallPrefRate, totalSatisfiedPrefs, totalApplicablePrefs));

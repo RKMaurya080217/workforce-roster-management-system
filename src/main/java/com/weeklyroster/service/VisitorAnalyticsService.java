@@ -72,8 +72,13 @@ public class VisitorAnalyticsService {
 
     @Transactional(readOnly = true)
     public VisitorStatsResponse getStats() {
-        Long statId = ensureStatRecord();
-        long totalVisits = statisticRepository.findTotalVisitsById(statId).orElse(0L);
+        Long statId = statRecordId;
+        if (statId == null) {
+            statId = statisticRepository.findFirstStat().map(VisitorStatistic::getId).orElse(null);
+        }
+        long totalVisits = (statId != null)
+                ? statisticRepository.findTotalVisitsById(statId).orElse(0L)
+                : 0L;
         long onlineNow = getOnlineCount();
         return VisitorStatsResponse.of(totalVisits, onlineNow);
     }

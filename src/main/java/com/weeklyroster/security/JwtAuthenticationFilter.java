@@ -27,20 +27,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (request.getRequestURI().startsWith("/api/external/")) {
-            chain.doFilter(request, response);
-            return;
-        }
-
+        String uri = request.getRequestURI();
         String header = request.getHeader("Authorization");
         String token = null;
         if (header != null && header.startsWith("Bearer ")) {
-            token = header.substring(7);
-        } else {
-            String queryToken = request.getParameter("token");
-            if (queryToken == null || queryToken.isBlank()) {
-                queryToken = request.getParameter("access_token");
+            String candidate = header.substring(7).trim();
+            // On /api/external/** allow JwtAuthenticationFilter to authenticate 3-part JWTs while leaving API keys for ApiKeyAuthenticationFilter
+            if (!uri.startsWith("/api/external/") || looksLikeJwt(candidate)) {
+                token = candidate;
             }
+        } else if ("/api/notifications/stream".equals(uri)) {
+            // EventSource in browsers cannot set Authorization headers; restrict query token strictly to SSE stream
+            String queryToken = request.getParameter("token");
             if (queryToken != null && !queryToken.isBlank()) {
                 token = queryToken.trim();
             }
@@ -66,5 +64,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.clearContext();
         }
         chain.doFilter(request, response);
+    }
+
+    private boolean looksLikeJwt(String token) {
+        if (token == null || token.isBlank() || token.startsWith("wrms_")) {
+            return false;
+        }
+        int dots = 0;
+        for (int i = 0; i < token.length(); i++) {
+            if (token.charAt(i) == '.') dots++;
+        }
+        return dots == 2;
     }
 }

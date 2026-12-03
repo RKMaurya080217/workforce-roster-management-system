@@ -28,6 +28,6 @@ public class SystemHealthController {
 
     @GetMapping("/public/health")
     public ResponseEntity<SystemHealthResponse> getPublicHealth() {
-        return ResponseEntity.ok(systemHealthService.getSystemHealth());
+        return ResponseEntity.ok(systemHealthService.getPublicHealth());
     }
 }

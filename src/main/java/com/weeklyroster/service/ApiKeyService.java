@@ -27,11 +27,18 @@ public class ApiKeyService {
 
     private final ApiClientRepository apiClientRepository;
     private final String defaultApiKey;
+    private final boolean externalApiEnabled;
 
     public ApiKeyService(ApiClientRepository apiClientRepository,
-                         @Value("${wrms.external-api.default-key:wrms_live_dev_test_secret_key_change_in_prod}") String defaultApiKey) {
+                         @Value("${wrms.external-api.default-key:}") String defaultApiKey,
+                         @Value("${wrms.external-api.enabled:true}") boolean externalApiEnabled) {
         this.apiClientRepository = apiClientRepository;
         this.defaultApiKey = defaultApiKey;
+        this.externalApiEnabled = externalApiEnabled;
+    }
+
+    public boolean isExternalApiEnabled() {
+        return externalApiEnabled;
     }
 
     public Optional<ApiClient> validateApiKey(String rawApiKey) {

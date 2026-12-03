@@ -48,7 +48,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     public ResponseEntity<ApiErrorResponse> accessDenied(org.springframework.security.access.AccessDeniedException ex, HttpServletRequest request) {
-        return error(HttpStatus.FORBIDDEN, "Access denied: " + ex.getMessage(), request, null);
+        return error(HttpStatus.FORBIDDEN, "Access denied", request, null);
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageConversionException.class)
@@ -73,7 +73,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> dataIntegrity(org.springframework.dao.DataIntegrityViolationException ex, HttpServletRequest request) {
         String msg = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
         log.warn("Data integrity violation on {}: {}", request.getRequestURI(), msg, ex);
-        return error(HttpStatus.CONFLICT, "Database constraint violation occurred: " + msg, request, null);
+        return error(HttpStatus.CONFLICT, "Data conflict or constraint violation occurred.", request, null);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -104,7 +104,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> generic(Exception ex, HttpServletRequest request) {
         log.error("Unhandled exception on {}", request.getRequestURI(), ex);
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, ex.getClass().getSimpleName() + ": " + ex.getMessage(), request, null);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected internal error occurred. Please contact support if the issue persists.", request, null);
     }
 
     private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String message, HttpServletRequest request,

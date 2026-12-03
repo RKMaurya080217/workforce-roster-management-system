@@ -143,12 +143,16 @@ class Batch63DiagnosticsTest {
                 org.junit.jupiter.api.Assertions.assertTrue(gCount >= 1, "General shift must have at least 1 staff on " + curD);
             }
 
-            // Check exactly 1 weekly off per active employee
+            // Check exactly 1 weekly off per active employee (0 if Sunday Night recovery deferred to next week)
             for (Employee e : allEmployees) {
-                if (!e.isActive()) continue;
+                if (!e.isActive() || !e.isEligibleForDate(start)) continue;
                 long offCount = assignedList.stream().filter(a -> a.getEmployee().getId().equals(e.getId()) && a.isWeeklyOff()).count();
                 System.out.printf("Employee %s (%s) Weekly Off Count: %d%n", e.getEmployeeCode(), e.getFirstName(), offCount);
-                org.junit.jupiter.api.Assertions.assertEquals(1, offCount, "Employee " + e.getEmployeeCode() + " must have exactly 1 weekly off");
+                boolean worksSundayNight = assignedList.stream().anyMatch(a -> a.getEmployee().getId().equals(e.getId())
+                        && a.getRosterDate().equals(end) && !a.isWeeklyOff() && !a.isOnLeave()
+                        && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+                long expectedOff = worksSundayNight ? 0 : 1;
+                org.junit.jupiter.api.Assertions.assertEquals(expectedOff, offCount, "Employee " + e.getEmployeeCode() + " must have exactly " + expectedOff + " weekly off");
             }
 
             // Check females never in Evening or Night

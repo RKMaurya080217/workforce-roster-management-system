@@ -1,6 +1,7 @@
 package com.weeklyroster.service;
 
 import com.weeklyroster.dto.response.ConflictItem;
+import com.weeklyroster.dto.response.RosterCycleResponse;
 import com.weeklyroster.dto.response.RosterHealthReport;
 import com.weeklyroster.dto.response.SmartCommandCenterResponse;
 import com.weeklyroster.entity.*;
@@ -283,11 +284,14 @@ public class SmartCommandCenterService {
         );
 
         // 6. Workload Summary
-        int maxDutyDays = 6;
-        int minDutyDays = 6;
+        int expectedWorkingDays = cycle.getEffectiveWorkingDays();
+        int maxDutyDays = expectedWorkingDays;
+        int minDutyDays = expectedWorkingDays;
         String highestEmp = "All Staff";
-        int highestHours = 48;
+        int highestHours = expectedWorkingDays * 8;
         if (health.workloadDetails() != null && health.workloadDetails().employees() != null && !health.workloadDetails().employees().isEmpty()) {
+            maxDutyDays = 0;
+            minDutyDays = 7;
             for (RosterHealthReport.WorkloadEmployeeItem w : health.workloadDetails().employees()) {
                 if (w.dutyDays() > maxDutyDays) {
                     maxDutyDays = w.dutyDays();
@@ -300,8 +304,8 @@ public class SmartCommandCenterService {
         boolean workloadBalanced = (maxDutyDays - minDutyDays <= 1);
         SmartCommandCenterResponse.WorkloadSummaryDto workloadSummary = new SmartCommandCenterResponse.WorkloadSummaryDto(
                 workloadBalanced ? "BALANCED" : "ATTENTION_NEEDED",
-                6, maxDutyDays, minDutyDays, highestEmp, highestHours,
-                workloadBalanced ? "✓ Evenly balanced 6-day duty distribution across staff members." : "🟠 Duty hours variation detected across team."
+                expectedWorkingDays, maxDutyDays, minDutyDays, highestEmp, highestHours,
+                workloadBalanced ? ("Evenly balanced " + expectedWorkingDays + "-day duty distribution across staff members.") : "Duty hours variation detected across team."
         );
 
         // 7. Admin Overrides Summary
@@ -362,13 +366,12 @@ public class SmartCommandCenterService {
             }
         } catch (Exception ignored) {}
 
-        // 10. Notifications Summary
+        // 10. Notifications Summary (use aggregate COUNT queries rather than full-table scan)
         int unreadNotifs = 0;
         int totalNotifs = 0;
         try {
-            List<Notification> notifs = notificationRepository.findAll();
-            totalNotifs = notifs.size();
-            unreadNotifs = (int) notifs.stream().filter(n -> !n.isReadStatus()).count();
+            totalNotifs = (int) notificationRepository.count();
+            unreadNotifs = (int) notificationRepository.countByReadStatusFalse();
         } catch (Exception ignored) {}
 
         SmartCommandCenterResponse.NotificationsSummaryDto notifSummary = new SmartCommandCenterResponse.NotificationsSummaryDto(
@@ -420,10 +423,14 @@ public class SmartCommandCenterService {
         LocalDate upcomingMonday = rosterSchedulerService != null
                 ? rosterSchedulerService.calculateUpcomingWeekStart(todayIst)
                 : todayIst.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
-        if (rosterSchedulerService != null) {
-            rosterSchedulerService.executeAutoGeneration(upcomingMonday);
-        } else if (rosterService != null) {
-            rosterService.generateWeeklyRoster(upcomingMonday, GenerationMode.MANUAL);
+        RosterCycleResponse genResponse = null;
+        if (rosterService != null) {
+            genResponse = rosterService.generateWeeklyRoster(upcomingMonday, GenerationMode.MANUAL);
+        } else if (rosterSchedulerService != null) {
+            genResponse = rosterSchedulerService.executeAutoGeneration(upcomingMonday);
+        }
+        if (genResponse != null && genResponse.id() != null) {
+            return getCycleSummary(genResponse.id());
         }
         return getActiveCycleSummary();
     }

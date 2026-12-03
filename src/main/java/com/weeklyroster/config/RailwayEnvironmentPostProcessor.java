@@ -87,8 +87,7 @@ public class RailwayEnvironmentPostProcessor implements EnvironmentPostProcessor
                 || "production".equalsIgnoreCase(cleanValue(getFirstNonBlank(environment, "SPRING_PROFILES_ACTIVE", "spring.profiles.active")));
 
         boolean isTest = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("test"))
-                || "test".equalsIgnoreCase(cleanValue(getFirstNonBlank(environment, "SPRING_PROFILES_ACTIVE", "spring.profiles.active")))
-                || "test".equalsIgnoreCase(System.getProperty("spring.profiles.active"));
+                || "test".equalsIgnoreCase(cleanValue(getFirstNonBlank(environment, "SPRING_PROFILES_ACTIVE", "spring.profiles.active")));
 
         if (isRailwayOrRemote || isExplicitProd) {
             // PRODUCTION / MYSQL MODE: Preserve 100% of existing Railway MySQL configuration

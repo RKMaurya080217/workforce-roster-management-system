@@ -5,7 +5,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "roster_cycles", uniqueConstraints = @UniqueConstraint(columnNames = {"start_date", "end_date"}))
+@Table(name = "roster_cycles",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"start_date", "end_date"}),
+        indexes = {
+                @Index(name = "idx_cycle_dates", columnList = "start_date, end_date")
+        })
 public class RosterCycle {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

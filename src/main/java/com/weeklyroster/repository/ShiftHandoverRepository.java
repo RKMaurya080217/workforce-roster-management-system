@@ -2,6 +2,7 @@ package com.weeklyroster.repository;
 
 import com.weeklyroster.entity.ShiftHandover;
 import com.weeklyroster.entity.HandoverStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -28,7 +29,11 @@ public interface ShiftHandoverRepository extends JpaRepository<ShiftHandover, Lo
     List<ShiftHandover> findByStatusOrderByHandoverDateDesc(@Param("status") HandoverStatus status);
 
     @Query("SELECT h FROM ShiftHandover h JOIN FETCH h.shift JOIN FETCH h.fromEmployee LEFT JOIN FETCH h.toEmployee ORDER BY h.handoverDate DESC, h.createdAt DESC")
-    List<ShiftHandover> findTop20ByOrderByHandoverDateDescCreatedAtDesc();
+    List<ShiftHandover> findRecentWithDetails(Pageable pageable);
+
+    default List<ShiftHandover> findTop20ByOrderByHandoverDateDescCreatedAtDesc() {
+        return findRecentWithDetails(Pageable.ofSize(20));
+    }
 
     @Query("SELECT h FROM ShiftHandover h JOIN FETCH h.shift JOIN FETCH h.fromEmployee LEFT JOIN FETCH h.toEmployee ORDER BY h.handoverDate DESC, h.createdAt DESC")
     List<ShiftHandover> findAllWithDetails();

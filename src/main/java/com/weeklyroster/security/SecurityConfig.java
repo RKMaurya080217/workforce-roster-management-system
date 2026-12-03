@@ -16,17 +16,27 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weeklyroster.entity.Role;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class SecurityConfig {
+    private static final ObjectMapper SECURITY_JSON = new ObjectMapper();
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ApiKeyAuthenticationFilter apiKeyAuthenticationFilter;
     private final CorrelationIdFilter correlationIdFilter;
     private final RateLimitFilter rateLimitFilter;
     private final CustomUserDetailsService userDetailsService;
+
+    @Value("${app.cors.allowed-origins:}")
+    private String allowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           ApiKeyAuthenticationFilter apiKeyAuthenticationFilter,
@@ -46,7 +56,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/", "/index.html", "/styles.css", "/app.js", "/enterprise-app.js", "/favicon.ico", "/error").permitAll()
+                        .requestMatchers("/", "/index.html", "/styles.css", "/app.js", "/enterprise-app.js", "/js/**", "/firebase-messaging-sw.js", "/favicon.ico", "/error").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/login/**", "/api/auth/admin/recovery/**", "/api/public/**", "/api/visitor-stats", "/api/visitor-stats/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/external/v1/ping").hasAnyAuthority("ROLE_EXTERNAL_CLIENT", Role.ROLE_ADMIN.name())
                         .requestMatchers("/api/external/v1/**").hasAnyAuthority("ROLE_EXTERNAL_CLIENT", Role.ROLE_ADMIN.name())
@@ -67,7 +77,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/preferences", "/api/preferences/**").hasAuthority(Role.ROLE_ADMIN.name())
                         .requestMatchers("/api/handovers", "/api/handovers/**").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
                         .requestMatchers("/api/workload/me").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
-                        .requestMatchers(HttpMethod.GET, "/api/shifts", "/api/employees", "/api/employees/*", "/api/employees/**", "/api/rosters/cycle/*/export/*", "/api/dashboard/day-view", "/api/dashboard/employee-view").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
+                        .requestMatchers(HttpMethod.GET, "/api/shifts", "/api/holidays", "/api/holidays/upcoming", "/api/holidays/*", "/api/employees", "/api/employees/*", "/api/employees/**", "/api/rosters/cycle/*/export/*", "/api/dashboard/day-view", "/api/dashboard/employee-view").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
                         .requestMatchers("/api/**").hasAuthority(Role.ROLE_ADMIN.name())
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
@@ -78,9 +88,28 @@ public class SecurityConfig {
                                 String reqId = (String) request.getAttribute(CorrelationIdFilter.ATTRIBUTE_REQUEST_ID);
                                 if (reqId == null) reqId = request.getHeader(CorrelationIdFilter.HEADER_REQUEST_ID);
                                 if (reqId == null) reqId = "n/a";
-                                response.getWriter().write("{\"success\":false,\"data\":null,\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"Authentication required. Provide a valid API key via 'X-API-Key' header or 'Authorization: Bearer <key>'.\",\"details\":\"" + authException.getMessage() + "\"},\"meta\":{\"timestamp\":\"" + java.time.LocalDateTime.now() + "\",\"requestId\":\"" + reqId + "\",\"version\":\"v1\"}}");
+                                Map<String, Object> errorObj = new LinkedHashMap<>();
+                                errorObj.put("code", "UNAUTHORIZED");
+                                errorObj.put("message", "Authentication required. Provide a valid API key via 'X-API-Key' header or 'Authorization: Bearer <key>'.");
+                                errorObj.put("details", "Authentication required");
+                                Map<String, Object> meta = new LinkedHashMap<>();
+                                meta.put("timestamp", java.time.LocalDateTime.now().toString());
+                                meta.put("requestId", reqId);
+                                meta.put("version", "v1");
+                                Map<String, Object> body = new LinkedHashMap<>();
+                                body.put("success", false);
+                                body.put("data", null);
+                                body.put("error", errorObj);
+                                body.put("meta", meta);
+                                response.getWriter().write(SECURITY_JSON.writeValueAsString(body));
                             } else {
-                                response.getWriter().write("{\"timestamp\":\"" + java.time.LocalDateTime.now() + "\",\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Authentication required to access this resource\",\"path\":\"" + request.getRequestURI() + "\"}");
+                                Map<String, Object> body = new LinkedHashMap<>();
+                                body.put("timestamp", java.time.LocalDateTime.now().toString());
+                                body.put("status", 401);
+                                body.put("error", "Unauthorized");
+                                body.put("message", "Authentication required to access this resource");
+                                body.put("path", request.getRequestURI());
+                                response.getWriter().write(SECURITY_JSON.writeValueAsString(body));
                             }
                             response.getWriter().flush();
                         })
@@ -91,27 +120,54 @@ public class SecurityConfig {
                                 String reqId = (String) request.getAttribute(CorrelationIdFilter.ATTRIBUTE_REQUEST_ID);
                                 if (reqId == null) reqId = request.getHeader(CorrelationIdFilter.HEADER_REQUEST_ID);
                                 if (reqId == null) reqId = "n/a";
-                                response.getWriter().write("{\"success\":false,\"data\":null,\"error\":{\"code\":\"FORBIDDEN\",\"message\":\"Access denied: Client lacks the required scope or permission for this operation\",\"details\":\"" + accessDeniedException.getMessage() + "\"},\"meta\":{\"timestamp\":\"" + java.time.LocalDateTime.now() + "\",\"requestId\":\"" + reqId + "\",\"version\":\"v1\"}}");
+                                Map<String, Object> errorObj = new LinkedHashMap<>();
+                                errorObj.put("code", "FORBIDDEN");
+                                errorObj.put("message", "Access denied: Client lacks the required scope or permission for this operation");
+                                errorObj.put("details", "Access denied");
+                                Map<String, Object> meta = new LinkedHashMap<>();
+                                meta.put("timestamp", java.time.LocalDateTime.now().toString());
+                                meta.put("requestId", reqId);
+                                meta.put("version", "v1");
+                                Map<String, Object> body = new LinkedHashMap<>();
+                                body.put("success", false);
+                                body.put("data", null);
+                                body.put("error", errorObj);
+                                body.put("meta", meta);
+                                response.getWriter().write(SECURITY_JSON.writeValueAsString(body));
                             } else {
-                                response.getWriter().write("{\"timestamp\":\"" + java.time.LocalDateTime.now() + "\",\"status\":403,\"error\":\"Forbidden\",\"message\":\"Access denied: Administrator privileges required\",\"path\":\"" + request.getRequestURI() + "\"}");
+                                Map<String, Object> body = new LinkedHashMap<>();
+                                body.put("timestamp", java.time.LocalDateTime.now().toString());
+                                body.put("status", 403);
+                                body.put("error", "Forbidden");
+                                body.put("message", "Access denied: Insufficient permissions for this resource");
+                                body.put("path", request.getRequestURI());
+                                response.getWriter().write(SECURITY_JSON.writeValueAsString(body));
                             }
                             response.getWriter().flush();
                         }))
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(correlationIdFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(apiKeyAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(apiKeyAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 
     @Bean
     public org.springframework.web.cors.CorsConfigurationSource corsConfigurationSource() {
         org.springframework.web.cors.CorsConfiguration configuration = new org.springframework.web.cors.CorsConfiguration();
-        configuration.setAllowedOriginPatterns(java.util.List.of("*"));
-        configuration.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(java.util.List.of("*"));
-        configuration.setAllowCredentials(true);
+        List<String> explicitOrigins = (allowedOrigins == null || allowedOrigins.isBlank())
+                ? List.of()
+                : Arrays.stream(allowedOrigins.split(",")).map(String::trim).filter(s -> !s.isBlank()).toList();
+        if (!explicitOrigins.isEmpty() && !explicitOrigins.contains("*")) {
+            configuration.setAllowedOrigins(explicitOrigins);
+            configuration.setAllowCredentials(true);
+        } else {
+            configuration.setAllowedOriginPatterns(List.of("*"));
+            configuration.setAllowCredentials(false);
+        }
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
+        configuration.setAllowedHeaders(List.of("*"));
         org.springframework.web.cors.UrlBasedCorsConfigurationSource source = new org.springframework.web.cors.UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;

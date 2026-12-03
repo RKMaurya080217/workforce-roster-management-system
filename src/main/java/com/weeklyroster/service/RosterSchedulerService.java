@@ -39,6 +39,9 @@ public class RosterSchedulerService {
     @Value("${roster.auto-generation.timezone:Asia/Kolkata}")
     private String autoGenerationTimezone = "Asia/Kolkata";
 
+    @Value("${roster.auto-generation.working-days:6}")
+    private int defaultWorkingDays = 6;
+
     private volatile boolean isShuttingDown = false;
     private volatile LocalDateTime lastRunAt;
     private volatile String lastResult = "INITIALIZED";
@@ -162,6 +165,9 @@ public class RosterSchedulerService {
         try {
             // 1. Re-optimize the roster incorporating all approved requests
             RosterCycleResponse reoptimized = rosterService.reoptimizeCycle(cycle.getId(), "Sunday 4:00 PM Automatic Finalization");
+
+            // Reload managed entity state modified inside reoptimizeCycle before updating final status
+            cycle = cycleRepository.findById(cycle.getId()).orElse(cycle);
 
             // 2. Lock the cycle and mark as FINAL
             cycle.setStatus(RosterStatus.FINAL);
@@ -439,8 +445,10 @@ public class RosterSchedulerService {
             
             this.lastResult = "SKIPPED_ALREADY_EXISTS";
 
-            // If already published and auto-email is enabled, check idempotency and email
-            if (autoEmailEnabled && existing.getStatus() == RosterStatus.PUBLISHED) {
+            // If already tentative/published/locked and auto-email is enabled, check idempotency and email
+            if (autoEmailEnabled && (existing.getStatus() == RosterStatus.TENTATIVE
+                    || existing.getStatus() == RosterStatus.PUBLISHED
+                    || existing.getStatus() == RosterStatus.LOCKED)) {
                 RosterCycleResponse cycleResp = rosterService.cycle(existing.getId());
                 rosterEmailService.distributeRosterEmails(existing, cycleResp, GenerationMode.AUTOMATIC);
             }
@@ -448,8 +456,12 @@ public class RosterSchedulerService {
         }
 
         try {
-            log.info("[WRMS Scheduler] Starting automatic generation for {} to {}...", upcomingStart, upcomingEnd);
-            RosterCycleResponse response = rosterService.generateWeeklyRoster(upcomingStart, GenerationMode.AUTOMATIC);
+            int effectiveWorkingDays = (defaultWorkingDays == 5) ? 5 : 6;
+            log.info("[WRMS Scheduler] Starting automatic generation for {} to {} (workingDays={})...",
+                    upcomingStart, upcomingEnd, effectiveWorkingDays);
+            RosterCycleResponse response = (effectiveWorkingDays == 6)
+                    ? rosterService.generateWeeklyRoster(upcomingStart, GenerationMode.AUTOMATIC)
+                    : rosterService.generateWeeklyRoster(upcomingStart, GenerationMode.AUTOMATIC, effectiveWorkingDays);
             log.info("[WRMS Scheduler] Automatic roster generation SUCCESSFUL for cycle #{} ({} to {})",
                     response.id(), response.startDate(), response.endDate());
 

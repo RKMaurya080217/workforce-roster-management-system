@@ -219,14 +219,21 @@ public class DashboardService {
                     offDays++;
                 } else {
                     ShiftType st = a.getShift() != null ? a.getShift().getShiftType() : ShiftType.OFF;
-                    String timing = a.getShift() != null ? a.getShift().getTimingDisplay() : getShiftTiming(shiftMap, st);
-                    if (st == ShiftType.NIGHT) {
-                        nights++;
+                    if (st == ShiftType.OFF) {
+                        offDays++;
+                        slots.add(new DashboardEmployeeViewResponse.EmployeeDaySlotDto(
+                                d, dayName, "OFF", "Off", true, false, a.isOverridden(), a.getId()
+                        ));
+                    } else {
+                        String timing = a.getShift() != null ? a.getShift().getTimingDisplay() : getShiftTiming(shiftMap, st);
+                        if (st == ShiftType.NIGHT) {
+                            nights++;
+                        }
+                        workDays++;
+                        slots.add(new DashboardEmployeeViewResponse.EmployeeDaySlotDto(
+                                d, dayName, st.name(), timing, false, false, a.isOverridden(), a.getId()
+                        ));
                     }
-                    workDays++;
-                    slots.add(new DashboardEmployeeViewResponse.EmployeeDaySlotDto(
-                            d, dayName, st.name(), timing, false, false, a.isOverridden(), a.getId()
-                    ));
                 }
             }
 
@@ -357,7 +364,7 @@ public class DashboardService {
                 cycle.getEndDate(),
                 cycle.getGeneratedAt(),
                 cycle.getGenerationMode(),
-                "SENT",
+                cycle.getStatus() != null ? cycle.getStatus().name() : "GENERATED",
                 assignments.stream().map(this::toAssignmentResponse).toList()
         );
     }

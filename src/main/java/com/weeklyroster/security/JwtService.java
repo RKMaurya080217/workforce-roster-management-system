@@ -40,7 +40,10 @@ public class JwtService {
     }
 
     public boolean isValid(String token, UserDetails userDetails) {
-        return userDetails.getUsername().equals(extractUsername(token)) && claims(token).getExpiration().after(new Date());
+        return userDetails.isEnabled()
+                && userDetails.isAccountNonLocked()
+                && userDetails.getUsername().equals(extractUsername(token))
+                && claims(token).getExpiration().after(new Date());
     }
 
     private Claims claims(String token) {

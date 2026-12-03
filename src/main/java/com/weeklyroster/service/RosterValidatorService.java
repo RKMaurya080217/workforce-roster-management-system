@@ -483,10 +483,12 @@ public class RosterValidatorService {
 
                 if (i < empAssignments.size() - 1) {
                     RosterAssignment next = empAssignments.get(i + 1);
-                    if (!curr.isWeeklyOff() && !curr.isOnLeave() && curr.getShift() != null &&
+                    boolean isConsecutiveDay = curr.getRosterDate() != null && next.getRosterDate() != null
+                            && next.getRosterDate().equals(curr.getRosterDate().plusDays(1));
+                    if (isConsecutiveDay && !curr.isWeeklyOff() && !curr.isOnLeave() && curr.getShift() != null &&
                             !next.isWeeklyOff() && !next.isOnLeave() && next.getShift() != null) {
 
-                                                Shift s1 = curr.getShift();
+                        Shift s1 = curr.getShift();
                         Shift s2 = next.getShift();
 
                         // BATCH 109/128: Night shift must be followed by Weekly OFF (or consecutive night block up to 2 nights)

@@ -2,6 +2,7 @@ package com.weeklyroster.repository;
 
 import com.weeklyroster.entity.EmployeePreference;
 import com.weeklyroster.entity.PreferenceStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -19,7 +20,11 @@ public interface EmployeePreferenceRepository extends JpaRepository<EmployeePref
     List<EmployeePreference> findByEmployeeIdAndStatusOrderByCreatedAtDesc(@Param("employeeId") Long employeeId, @Param("status") PreferenceStatus status);
 
     @Query("SELECT p FROM EmployeePreference p JOIN FETCH p.employee WHERE p.employee.id = :employeeId AND p.status = :status ORDER BY p.createdAt DESC")
-    Optional<EmployeePreference> findTopByEmployeeIdAndStatusOrderByCreatedAtDesc(@Param("employeeId") Long employeeId, @Param("status") PreferenceStatus status);
+    List<EmployeePreference> findLatestByEmployeeIdAndStatus(@Param("employeeId") Long employeeId, @Param("status") PreferenceStatus status, Pageable pageable);
+
+    default Optional<EmployeePreference> findTopByEmployeeIdAndStatusOrderByCreatedAtDesc(Long employeeId, PreferenceStatus status) {
+        return findLatestByEmployeeIdAndStatus(employeeId, status, Pageable.ofSize(1)).stream().findFirst();
+    }
 
     @Query("SELECT p FROM EmployeePreference p JOIN FETCH p.employee WHERE p.status = :status ORDER BY p.createdAt DESC")
     List<EmployeePreference> findByStatusOrderByCreatedAtDesc(@Param("status") PreferenceStatus status);

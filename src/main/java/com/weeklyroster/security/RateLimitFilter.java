@@ -8,6 +8,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -28,6 +31,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final ConcurrentHashMap<String, RequestCounter> clientCounters = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper;
 
+    @Value("${wrms.external-api.rate-limit.default-per-minute:60}")
+    private int externalRateLimitPerMinute = DEFAULT_LIMIT_PER_MINUTE;
+
+    @Value("${app.security.auth-rate-limit-per-minute:120}")
+    private int authRateLimitPerMinute = 120;
+
+    @Value("${app.security.recovery-rate-limit-per-minute:25}")
+    private int recoveryRateLimitPerMinute = 25;
+
     public RateLimitFilter() {
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(new JavaTimeModule());
@@ -38,13 +50,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String uri = request.getRequestURI();
 
-        // Only enforce on external API endpoints
-        if (!uri.startsWith("/api/external/")) {
+        boolean isExternal = uri.startsWith("/api/external/");
+        boolean isRecovery = uri.startsWith("/api/auth/admin/recovery/");
+        boolean isLogin = uri.startsWith("/api/auth/login");
+
+        if (!isExternal && !isRecovery && !isLogin) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        String clientIdentifier = resolveClientIdentifier(request);
+        int limit = isExternal
+                ? Math.max(1, externalRateLimitPerMinute)
+                : (isRecovery ? Math.max(1, recoveryRateLimitPerMinute) : Math.max(1, authRateLimitPerMinute));
+
+        String clientIdentifier = isExternal
+                ? resolveClientIdentifier(request)
+                : (isRecovery ? "rec:" : "auth:") + resolveClientIp(request);
         long currentMinute = System.currentTimeMillis() / 60000;
 
         RequestCounter counter = clientCounters.compute(clientIdentifier, (k, existing) -> {
@@ -55,7 +76,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return existing;
         });
 
-        int limit = DEFAULT_LIMIT_PER_MINUTE;
         int currentCount = counter.count.get();
 
         response.setHeader("X-RateLimit-Limit", String.valueOf(limit));
@@ -66,18 +86,28 @@ public class RateLimitFilter extends OncePerRequestFilter {
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setHeader("Retry-After", "60");
 
-            String requestId = (String) request.getAttribute(CorrelationIdFilter.ATTRIBUTE_REQUEST_ID);
-            if (requestId == null) requestId = request.getHeader(CorrelationIdFilter.HEADER_REQUEST_ID);
-            if (requestId == null) requestId = "n/a";
+            if (isExternal) {
+                String requestId = (String) request.getAttribute(CorrelationIdFilter.ATTRIBUTE_REQUEST_ID);
+                if (requestId == null) requestId = request.getHeader(CorrelationIdFilter.HEADER_REQUEST_ID);
+                if (requestId == null) requestId = "n/a";
 
-            ExternalApiResponse<Void> errorResponse = ExternalApiResponse.error(
-                    "RATE_LIMIT_EXCEEDED",
-                    "Rate limit exceeded. Maximum " + limit + " requests per minute allowed.",
-                    "Please wait 60 seconds before sending additional requests.",
-                    requestId
-            );
+                ExternalApiResponse<Void> errorResponse = ExternalApiResponse.error(
+                        "RATE_LIMIT_EXCEEDED",
+                        "Rate limit exceeded. Maximum " + limit + " requests per minute allowed.",
+                        "Please wait 60 seconds before sending additional requests.",
+                        requestId
+                );
 
-            response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
+                response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
+            } else {
+                Map<String, Object> err = new LinkedHashMap<>();
+                err.put("timestamp", java.time.LocalDateTime.now().toString());
+                err.put("status", 429);
+                err.put("error", "Too Many Requests");
+                err.put("message", "Too many authentication or recovery requests. Please wait 60 seconds before trying again.");
+                err.put("path", uri);
+                response.getWriter().write(objectMapper.writeValueAsString(err));
+            }
             response.getWriter().flush();
             return;
         }
@@ -98,16 +128,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            return "token:" + authHeader.substring(7).trim().hashCode();
+            return "token:" + ApiKeyService.hashKey(authHeader.substring(7).trim());
         }
 
+        return "ip:" + resolveClientIp(request);
+    }
+
+    private String resolveClientIp(HttpServletRequest request) {
         String clientIp = request.getHeader("X-Forwarded-For");
         if (clientIp == null || clientIp.isBlank()) {
-            clientIp = request.getRemoteAddr();
-        } else {
-            clientIp = clientIp.split(",")[0].trim();
+            return request.getRemoteAddr();
         }
-        return "ip:" + clientIp;
+        return clientIp.split(",")[0].trim();
     }
 
     private static class RequestCounter {

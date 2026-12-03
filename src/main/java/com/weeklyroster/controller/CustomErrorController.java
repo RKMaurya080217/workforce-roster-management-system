@@ -28,8 +28,7 @@ public class CustomErrorController implements ErrorController {
     @RequestMapping(value = "/error", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> handleError(HttpServletRequest request) {
         ServletWebRequest webRequest = new ServletWebRequest(request);
-        Map<String, Object> attrs = errorAttributes.getErrorAttributes(webRequest,
-                ErrorAttributeOptions.defaults().including(ErrorAttributeOptions.Include.MESSAGE, ErrorAttributeOptions.Include.EXCEPTION));
+        Map<String, Object> attrs = errorAttributes.getErrorAttributes(webRequest, ErrorAttributeOptions.defaults());
 
         int statusCode = 500;
         Object statusObj = attrs.get("status");
@@ -42,7 +41,9 @@ public class CustomErrorController implements ErrorController {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
         }
 
-        String message = (String) attrs.getOrDefault("message", status.getReasonPhrase());
+        String message = status.is5xxServerError()
+                ? status.getReasonPhrase()
+                : (String) attrs.getOrDefault("message", status.getReasonPhrase());
         if (message == null || message.isBlank() || "No message available".equalsIgnoreCase(message)) {
             message = status.getReasonPhrase();
         }

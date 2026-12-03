@@ -259,20 +259,21 @@ public class Batch89SmartRosterValidationTest {
 
         for (List<RosterAssignment> empList : empMap.values()) {
             empList.sort(Comparator.comparing(RosterAssignment::getRosterDate));
-            List<ShiftType> workingShifts = empList.stream()
-                    .filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF)
-                    .map(a -> a.getShift().getShiftType())
-                    .toList();
-
-            // Check for fragmented alternation (e.g. A -> B -> A)
+            // Check for fragmented alternation within contiguous working blocks (e.g. A -> B -> A)
             Set<ShiftType> retiredShifts = new HashSet<>();
             ShiftType current = null;
-            for (ShiftType st : workingShifts) {
+            for (RosterAssignment a : empList) {
+                if (a.isWeeklyOff() || a.isOnLeave() || a.getShift() == null || a.getShift().getShiftType() == ShiftType.OFF) {
+                    retiredShifts.clear();
+                    current = null;
+                    continue;
+                }
+                ShiftType st = a.getShift().getShiftType();
                 if (current != null && current != st) {
                     retiredShifts.add(current);
                 }
                 assertFalse(retiredShifts.contains(st),
-                        "Employee shift pattern " + workingShifts + " has fragmented recurrence of shift " + st);
+                        "Employee shift pattern has fragmented recurrence of shift " + st);
                 current = st;
             }
         }
@@ -294,7 +295,10 @@ public class Batch89SmartRosterValidationTest {
         }
         for (List<RosterAssignment> list : empMap.values()) {
             long offCount = list.stream().filter(RosterAssignment::isWeeklyOff).count();
-            assertEquals(1, offCount, "Every employee must have exactly 1 Weekly Off");
+            boolean worksSundayNight = list.stream().anyMatch(a -> a.getRosterDate().equals(nextMonday.plusDays(6))
+                    && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            long expected = worksSundayNight ? 0 : 1;
+            assertEquals(expected, offCount, "Every employee must have exactly " + expected + " Weekly Off");
         }
 
         // 2. Female statutory protection: Females only work MORNING or GENERAL

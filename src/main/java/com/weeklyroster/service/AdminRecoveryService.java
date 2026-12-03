@@ -54,7 +54,7 @@ public class AdminRecoveryService {
     @Value("${app.admin.recovery-key:${ADMIN_RECOVERY_KEY:}}")
     private String configuredEmergencyRecoveryKey;
 
-    @Value("${admin.recovery.email:${brevo.sender.email:${MAIL_USERNAME:rajatkumarmaury@gmail.com}}}")
+    @Value("${admin.recovery.email:${brevo.sender.email:${MAIL_USERNAME:}}}")
     private String fallbackAdminEmail;
 
     // Concurrent cache for recovery OTPs: Key = normalized username
@@ -237,9 +237,22 @@ public class AdminRecoveryService {
      * Emergency Recovery: When email is inaccessible, use ADMIN_RECOVERY_KEY.
      */
     public AdminRecoveryResponse emergencyRecover(AdminEmergencyRecoveryRequest req) {
-        String effectiveRecoveryKey = (configuredEmergencyRecoveryKey != null && !configuredEmergencyRecoveryKey.isBlank())
-                ? configuredEmergencyRecoveryKey.trim()
-                : "WRMS-EMERGENCY-ADMIN-RECOVERY-KEY-2026";
+        if (configuredEmergencyRecoveryKey == null || configuredEmergencyRecoveryKey.isBlank()) {
+            auditService.log(
+                    AuditAction.ADMIN_RECOVERY_FAILED,
+                    "SYSTEM",
+                    null,
+                    null,
+                    null,
+                    "ANONYMOUS",
+                    null,
+                    "EMERGENCY_KEY_NOT_CONFIGURED",
+                    "Emergency admin recovery attempted while ADMIN_RECOVERY_KEY is unset",
+                    "SECURITY"
+            );
+            throw new BusinessException("Emergency recovery is disabled because ADMIN_RECOVERY_KEY is not configured.");
+        }
+        String effectiveRecoveryKey = configuredEmergencyRecoveryKey.trim();
 
         byte[] expectedKeyBytes = effectiveRecoveryKey.getBytes(StandardCharsets.UTF_8);
         byte[] providedKeyBytes = req.recoveryKey() != null ? req.recoveryKey().trim().getBytes(StandardCharsets.UTF_8) : new byte[0];
@@ -263,11 +276,11 @@ public class AdminRecoveryService {
         // Resolve target admin user
         User adminUser = null;
         if (req.targetUsername() != null && !req.targetUsername().isBlank()) {
-            adminUser = userRepository.findByUsernameIgnoreCase(req.targetUsername().trim())
+            String requestedTarget = req.targetUsername().trim();
+            adminUser = userRepository.findByUsernameIgnoreCase(requestedTarget)
                     .filter(u -> u.getRole() == Role.ROLE_ADMIN)
-                    .orElse(null);
-        }
-        if (adminUser == null) {
+                    .orElseThrow(() -> new ResourceNotFoundException("Administrator account not found: " + requestedTarget));
+        } else {
             List<User> admins = userRepository.findByRole(Role.ROLE_ADMIN);
             if (!admins.isEmpty()) {
                 adminUser = admins.get(0);
@@ -401,11 +414,9 @@ public class AdminRecoveryService {
             if (a.getEmployee() != null && loginOrEmail.equalsIgnoreCase(a.getEmployee().getEmail())) return a;
         }
 
-        // If user entered fallback admin email or known admin email aliases, match first admin
-        if (loginOrEmail.equalsIgnoreCase(fallbackAdminEmail) ||
-                loginOrEmail.equalsIgnoreCase("admin@weeklyroster.com") ||
-                loginOrEmail.equalsIgnoreCase("admin@wrms.internal") ||
-                loginOrEmail.equalsIgnoreCase("rajatkumarmaury@gmail.com")) {
+        // If user entered explicitly configured fallback admin email, match primary admin
+        if (fallbackAdminEmail != null && !fallbackAdminEmail.isBlank()
+                && loginOrEmail.equalsIgnoreCase(fallbackAdminEmail.trim())) {
             return admins.get(0);
         }
 

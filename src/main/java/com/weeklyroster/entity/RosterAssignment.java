@@ -23,9 +23,9 @@ import jakarta.persistence.UniqueConstraint;
 @Table(name = "roster_assignments",
 		uniqueConstraints = @UniqueConstraint(columnNames = { "employee_id", "roster_date" }),
 		indexes = {
-				@Index(name = "idx_assignment_roster_date", columnList = "rosterDate"),
+				@Index(name = "idx_assignment_roster_date", columnList = "roster_date"),
 				@Index(name = "idx_assignment_cycle_id", columnList = "cycle_id"),
-				@Index(name = "idx_assignment_date_shift", columnList = "rosterDate, shift_id")
+				@Index(name = "idx_assignment_date_shift", columnList = "roster_date, shift_id")
 		})
 public class RosterAssignment {
 	@Id
