@@ -26,7 +26,7 @@ import org.springframework.core.env.MapPropertySource;
  *
  * Retains safe local development fallbacks (localhost:3306 / 8080) when Railway variables are not present.
  */
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RailwayEnvironmentPostProcessor implements EnvironmentPostProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(RailwayEnvironmentPostProcessor.class);

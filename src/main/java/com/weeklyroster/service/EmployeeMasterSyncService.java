@@ -45,6 +45,9 @@ public class EmployeeMasterSyncService {
     @Value("${wrms.sync.employee-csv.path:data/employee.csv}")
     private String primaryCsvPath = "data/employee.csv";
 
+    @Value("${wrms.sync.employee-csv.mirror-classpath:true}")
+    private boolean mirrorClasspath = true;
+
     private final ReentrantLock syncLock = new ReentrantLock();
     private final AtomicBoolean isSyncingOrExporting = new AtomicBoolean(false);
 
@@ -594,6 +597,20 @@ public class EmployeeMasterSyncService {
     // -------------------------------------------------------------
 
     public File exportCanonicalCsv() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            exportCanonicalCsvNow();
+                        }
+                    });
+            return resolveCanonicalFile();
+        }
+        return exportCanonicalCsvNow();
+    }
+
+    private File exportCanonicalCsvNow() {
         syncLock.lock();
         try {
             isSyncingOrExporting.set(true);
@@ -616,10 +633,12 @@ public class EmployeeMasterSyncService {
         }
         writeFileContent(primary, content);
 
-        // Write mirror if src/main/resources exists
-        File mirror = new File("src/main/resources/employees.csv");
-        if (mirror.getParentFile() != null && mirror.getParentFile().exists()) {
-            writeFileContent(mirror, content);
+        // Write mirror only when writing canonical production/local data/employee.csv
+        if (mirrorClasspath && primaryCsvPath != null && "data/employee.csv".equalsIgnoreCase(primaryCsvPath.replace("\\", "/"))) {
+            File mirror = new File("src/main/resources/employees.csv");
+            if (mirror.getParentFile() != null && mirror.getParentFile().exists()) {
+                writeFileContent(mirror, content);
+            }
         }
 
         lastSyncedDbHash = computeSha256(normalizeCsvContent(content));
