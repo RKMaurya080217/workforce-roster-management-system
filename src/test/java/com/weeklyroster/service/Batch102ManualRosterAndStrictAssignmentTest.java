@@ -182,8 +182,15 @@ public class Batch102ManualRosterAndStrictAssignmentTest {
     public void testPriorityHierarchyManualOverDateAndRecurring() {
         LocalDate saturday = targetMonday.plusDays(5);
 
+        // Ensure idempotency: remove any leftover recurring rule on SATURDAY for testEmployee
+        var existingRules = recurringShiftPreferenceRepository
+                .findByEmployeeIdAndDayOfWeek(testEmployee.getId(), DayOfWeek.SATURDAY);
+        if (!existingRules.isEmpty()) {
+            recurringShiftPreferenceRepository.deleteAll(existingRules);
+        }
+
         // 1. Create Level 3 Recurring Preference: Saturday -> GENERAL
-        recurringShiftPreferenceService.create(new RecurringShiftPreferenceRequest(
+        var createdRule = recurringShiftPreferenceService.create(new RecurringShiftPreferenceRequest(
                 testEmployee.getId(),
                 DayOfWeek.SATURDAY,
                 ShiftType.GENERAL,
@@ -193,25 +200,29 @@ public class Batch102ManualRosterAndStrictAssignmentTest {
                 "Recurring General"
         ), "admin");
 
-        // 2. Create Level 1 Explicit Manual Assignment: Saturday -> MORNING
-        rosterService.saveManualAssignment(new ManualAssignmentRequest(
-                null,
-                targetMonday,
-                testEmployee.getId(),
-                saturday,
-                ShiftType.MORNING,
-                false,
-                "Explicit manual rule"
-        ), "admin");
+        try {
+            // 2. Create Level 1 Explicit Manual Assignment: Saturday -> MORNING
+            rosterService.saveManualAssignment(new ManualAssignmentRequest(
+                    null,
+                    targetMonday,
+                    testEmployee.getId(),
+                    saturday,
+                    ShiftType.MORNING,
+                    false,
+                    "Explicit manual rule"
+            ), "admin");
 
-        // 3. Generate roster
-        rosterService.generateWeeklyRoster(targetMonday, GenerationMode.MANUAL);
+            // 3. Generate roster
+            rosterService.generateWeeklyRoster(targetMonday, GenerationMode.MANUAL);
 
-        // 4. Assert Level 1 Manual (MORNING) wins over Level 3 Recurring (GENERAL)
-        List<RosterAssignment> list = assignmentRepository.findByEmployeeIdAndRosterDate(testEmployee.getId(), saturday);
-        assertFalse(list.isEmpty());
-        assertEquals(ShiftType.MORNING, list.get(0).getShift().getShiftType());
-        assertTrue(list.get(0).isManualAssignment());
+            // 4. Assert Level 1 Manual (MORNING) wins over Level 3 Recurring (GENERAL)
+            List<RosterAssignment> list = assignmentRepository.findByEmployeeIdAndRosterDate(testEmployee.getId(), saturday);
+            assertFalse(list.isEmpty());
+            assertEquals(ShiftType.MORNING, list.get(0).getShift().getShiftType());
+            assertTrue(list.get(0).isManualAssignment());
+        } finally {
+            recurringShiftPreferenceRepository.deleteById(createdRule.id());
+        }
     }
 
     @Test

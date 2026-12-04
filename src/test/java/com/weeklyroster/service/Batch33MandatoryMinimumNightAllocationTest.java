@@ -69,7 +69,7 @@ RosterCycleResponse res = rosterService.generateWeeklyRoster(startDate);
 
         List<RosterAssignmentResponse> assignments = res.assignments();
         List<Employee> activeMales = employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-                .filter(e -> e.getGender() == Gender.MALE)
+                .filter(e -> e.getGender() == Gender.MALE && !e.isDevelopmentTeam())
                 .toList();
 
         assertFalse(activeMales.isEmpty(), "Active male employees must exist");
@@ -120,7 +120,7 @@ RosterCycleResponse res = rosterService.generateWeeklyRoster(startDate);
                 .filter(e -> e.getGender() == Gender.FEMALE)
                 .toList();
         List<Employee> activeMales = employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-                .filter(e -> e.getGender() == Gender.MALE)
+                .filter(e -> e.getGender() == Gender.MALE && !e.isDevelopmentTeam())
                 .toList();
 
         assertFalse(activeFemales.isEmpty(), "Active female employees must exist");
@@ -169,7 +169,7 @@ RosterCycleResponse res = rosterService.generateWeeklyRoster(startDate);
 
         List<RosterAssignmentResponse> assignments = res.assignments();
         List<Employee> activeMales = employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-                .filter(e -> e.getGender() == Gender.MALE)
+                .filter(e -> e.getGender() == Gender.MALE && !e.isDevelopmentTeam())
                 .toList();
 
         Map<Long, List<RosterAssignmentResponse>> byEmp = assignments.stream()
@@ -195,9 +195,9 @@ RosterCycleResponse res = rosterService.generateWeeklyRoster(startDate);
         LocalDate startDate = LocalDate.of(2027, 2, 1);
         LocalDate endDate = LocalDate.of(2027, 2, 7);
 
-        // Find a male employee and place him on approved leave for all 7 days
+        // Find a non-dev night-eligible male employee and place him on approved leave for all 7 days
         List<Employee> males = employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-                .filter(e -> e.getGender() == Gender.MALE)
+                .filter(e -> e.getGender() == Gender.MALE && !e.isDevelopmentTeam())
                 .toList();
         assertTrue(males.size() >= 2, "Need at least 2 male employees for test");
 
@@ -359,7 +359,7 @@ RosterCycleResponse res = rosterService.generateWeeklyRoster(startDate);
         assertNotNull(run1);
 
         List<Employee> activeMales = employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-                .filter(e -> e.getGender() == Gender.MALE)
+                .filter(e -> e.getGender() == Gender.MALE && !e.isDevelopmentTeam())
                 .toList();
 
         Map<Long, List<RosterAssignmentResponse>> byEmp1 = run1.assignments().stream()

@@ -79,6 +79,14 @@ class Batch20FinalQaAndUatTest {
         authenticateAdmin();
         LocalDate monday = LocalDate.of(2027, 1, 11);
 
+        for (RosterCycle existing : cycleRepository.findOverlappingCycles(monday, monday.plusDays(6))) {
+            if (existing.getStatus() == RosterStatus.LOCKED) {
+                existing.setStatus(RosterStatus.GENERATED);
+                cycleRepository.saveAndFlush(existing);
+            }
+            rosterService.deleteCycle(existing.getId());
+        }
+
         // 1. Generate Roster
         RosterCycleResponse cycle = rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL);
         assertNotNull(cycle.id());

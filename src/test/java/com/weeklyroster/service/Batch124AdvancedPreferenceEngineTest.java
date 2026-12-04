@@ -160,8 +160,14 @@ public class Batch124AdvancedPreferenceEngineTest {
 
         for (Employee emp : activeEmps) {
             int offs = offCounts.getOrDefault(emp.getId(), 0);
-            assertEquals(1, offs,
-                    "Employee " + emp.getEmployeeCode() + " must have EXACTLY 1 Weekly Off in a normal 6-day week (found: " + offs + ")");
+            boolean worksSundayNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart.plusDays(6)) && !a.isWeeklyOff() && !a.isOnLeave()
+                    && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean monRecovery = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+            int expected = (worksSundayNight && !monRecovery) ? 0 : 1;
+            assertEquals(expected, offs,
+                    "Employee " + emp.getEmployeeCode() + " must have expected Weekly Offs (" + expected + ") in a normal 6-day week (found: " + offs + ")");
         }
     }
 
@@ -197,11 +203,17 @@ public class Batch124AdvancedPreferenceEngineTest {
         assertNotNull(holidayWorkerAssignment, "At least one employee must be scheduled on the holiday to maintain coverage");
         Employee workedEmp = holidayWorkerAssignment.getEmployee();
 
-        // Verify the employee working on the holiday still gets exactly 1 Weekly Off on another day
+        // Verify the employee working on the holiday still gets expected Weekly Off (1 unless working Sunday Night without Monday recovery)
         long weeklyOffCount = assignments.stream()
                 .filter(a -> a.getEmployee().getId().equals(workedEmp.getId()) && a.isWeeklyOff())
                 .count();
-        assertEquals(1, weeklyOffCount, "Employee working on holiday must still receive exactly 1 Weekly Off");
+        boolean worksSunNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(workedEmp.getId())
+                && a.getRosterDate().equals(weekStart.plusDays(6)) && !a.isWeeklyOff() && !a.isOnLeave()
+                && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+        boolean monRec = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(workedEmp.getId())
+                && a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+        long expectedOffHoliday = (worksSunNight && !monRec) ? 0L : 1L;
+        assertEquals(expectedOffHoliday, weeklyOffCount, "Employee working on holiday must still receive expected Weekly Offs");
 
         // Verify weekly off is NOT on the holiday date
         boolean offOnHoliday = assignments.stream()
@@ -295,8 +307,14 @@ public class Batch124AdvancedPreferenceEngineTest {
 
             for (Employee emp : activeEmps) {
                 int count = offCounts.getOrDefault(emp.getId(), 0);
-                assertEquals(1, count,
-                        "Week " + weekStart + ": Employee " + emp.getEmployeeCode() + " must have exactly 1 Weekly Off (found: " + count + ")");
+                boolean worksSundayNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                        && a.getRosterDate().equals(weekStart.plusDays(6)) && !a.isWeeklyOff() && !a.isOnLeave()
+                        && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+                boolean monRecovery = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                        && a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+                int expected = (worksSundayNight && !monRecovery) ? 0 : 1;
+                assertEquals(expected, count,
+                        "Week " + weekStart + ": Employee " + emp.getEmployeeCode() + " must have expected Weekly Offs (" + expected + ", found: " + count + ")");
             }
         }
     }
@@ -394,11 +412,17 @@ public class Batch124AdvancedPreferenceEngineTest {
             assertEquals(ShiftType.MORNING, satAssign.getShift().getShiftType(),
                     "Saturday must be MORNING for employee " + emp.getEmployeeCode());
 
-            // Invariant: single weekly off
+            // Invariant: expected weekly off count (Batch 138 defers Sunday-Night recovery off to next Monday)
             long offs = assignments.stream()
                     .filter(a -> a.getEmployee().getId().equals(emp.getId()) && a.isWeeklyOff())
                     .count();
-            assertEquals(1, offs, "Must still have exactly 1 Weekly Off in week " + weekStart);
+            boolean worksSunNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart.plusDays(6)) && !a.isWeeklyOff() && !a.isOnLeave()
+                    && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean monRecovery = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+            long expectedF = (worksSunNight && !monRecovery) ? 0L : 1L;
+            assertEquals(expectedF, offs, "Must still have expected Weekly Offs (" + expectedF + ") in week " + weekStart);
         }
     }
 
@@ -446,11 +470,17 @@ public class Batch124AdvancedPreferenceEngineTest {
                         "Sunday shift must NEVER be MORNING due to Do Not Assign restriction on " + sun);
             }
 
-            // Invariant: single weekly off
+            // Invariant: expected weekly off count (Batch 138 defers Sunday-Night recovery off to next Monday)
             long offs = assignments.stream()
                     .filter(a -> a.getEmployee().getId().equals(emp.getId()) && a.isWeeklyOff())
                     .count();
-            assertEquals(1, offs, "Must have exactly 1 Weekly Off in week " + weekStart);
+            boolean worksSunNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart.plusDays(6)) && !a.isWeeklyOff() && !a.isOnLeave()
+                    && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean monRecovery = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+            long expectedG = (worksSunNight && !monRecovery) ? 0L : 1L;
+            assertEquals(expectedG, offs, "Must have expected Weekly Offs (" + expectedG + ") in week " + weekStart);
         }
     }
 
@@ -773,8 +803,14 @@ public class Batch124AdvancedPreferenceEngineTest {
             }
         }
         for (Employee emp : employeeRepository.findByActiveTrueOrderByIdAsc()) {
-            assertEquals(1, offCounts.getOrDefault(emp.getId(), 0),
-                    "Employee " + emp.getEmployeeCode() + " must have exactly 1 Weekly Off upon regeneration");
+            boolean worksSunNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart.plusDays(6)) && !a.isWeeklyOff() && !a.isOnLeave()
+                    && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean monRecovery = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(emp.getId())
+                    && a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+            int expectedQ = (worksSunNight && !monRecovery) ? 0 : 1;
+            assertEquals(expectedQ, offCounts.getOrDefault(emp.getId(), 0),
+                    "Employee " + emp.getEmployeeCode() + " must have expected Weekly Offs (" + expectedQ + ") upon regeneration");
         }
     }
 

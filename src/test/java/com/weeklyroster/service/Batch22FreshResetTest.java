@@ -140,7 +140,7 @@ class Batch22FreshResetTest {
         assertEquals(0, handoverRepository.count(), "shift_handovers must be 0");
 
         // 4. Verify Master Data Preserved
-        assertEquals(7, employeeRepository.count(), "All 7 employees must remain preserved");
+        assertEquals(7, employeeRepository.findByActiveTrueOrderByIdAsc().size(), "All 7 active employees must remain preserved");
         assertTrue(userRepository.count() >= 8, "Admin + 7 employee users must remain preserved");
         assertTrue(shiftRepository.count() >= 5, "All 5 shift types must remain preserved");
 
@@ -161,7 +161,13 @@ class Batch22FreshResetTest {
         // 1. Generate First Roster
         RosterCycleResponse cycle = rosterService.generateWeeklyRoster(targetMonday, GenerationMode.MANUAL);
         assertNotNull(cycle.id());
-        assertEquals(employeeRepository.countByActiveTrue() * 7, cycle.assignments().size());
+        long expectedCount = 0;
+        for (Employee e : employeeRepository.findByActiveTrueOrderByIdAsc()) {
+            for (int d = 0; d < 7; d++) {
+                if (e.isEligibleForDate(targetMonday.plusDays(d))) expectedCount++;
+            }
+        }
+        assertEquals(expectedCount, cycle.assignments().size());
 
         // 2. Verify Exactly 1 Roster Cycle exists in test transaction
         assertEquals(1, cycleRepository.count());

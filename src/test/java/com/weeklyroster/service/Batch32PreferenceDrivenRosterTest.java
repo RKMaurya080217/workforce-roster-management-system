@@ -192,7 +192,12 @@ public class Batch32PreferenceDrivenRosterTest {
 
         RosterCycleResponse run1 = rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL);
         assertNotNull(run1);
-        int expectedTotal = employeeRepository.findByActiveTrueOrderByIdAsc().size() * 7;
+        int expectedTotal = 0;
+        for (Employee e : employeeRepository.findByActiveTrueOrderByIdAsc()) {
+            for (int d = 0; d < 7; d++) {
+                if (e.isEligibleForDate(monday.plusDays(d))) expectedTotal++;
+            }
+        }
         assertEquals(expectedTotal, run1.assignments().size());
 
         // Verify valid exact weekly off for all active staff
@@ -200,8 +205,13 @@ public class Batch32PreferenceDrivenRosterTest {
                 .collect(Collectors.groupingBy(RosterAssignmentResponse::employeeId));
 
         for (Map.Entry<Long, List<RosterAssignmentResponse>> entry : byEmp.entrySet()) {
-            long offs = entry.getValue().stream().filter(RosterAssignmentResponse::weeklyOff).count();
-            assertEquals(1, offs, "Each employee must receive exactly 1 Weekly OFF");
+            List<RosterAssignmentResponse> empList = entry.getValue();
+            long offs = empList.stream().filter(RosterAssignmentResponse::weeklyOff).count();
+            boolean worksSundayNight = empList.stream().anyMatch(a -> a.rosterDate().equals(monday.plusDays(6))
+                    && !a.weeklyOff() && !a.onLeave() && a.shiftType() == ShiftType.NIGHT);
+            boolean hasMondayRecoveryOff = empList.stream().anyMatch(a -> a.rosterDate().equals(monday) && a.weeklyOff());
+            long expectedOffs = (worksSundayNight && !hasMondayRecoveryOff) ? 0 : 1;
+            assertEquals(expectedOffs, offs, "Each employee must receive expected Weekly OFFs (" + expectedOffs + ")");
         }
     }
 }

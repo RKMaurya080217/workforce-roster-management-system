@@ -82,18 +82,20 @@ public class Batch89SmartRosterValidationTest {
         assertTrue(allEmployees.size() >= 4, "Need at least 4 employees for roster generation");
 
         // Ensure sufficient male workforce (at least 4 non-preference males for 7-night coverage at max 2 nights/male)
-        if (allEmployees.stream().filter(e -> e.getGender() == Gender.MALE && e.isActive() && !e.isDevelopmentTeam()).count() < 6) {
+        int extraIdx = 99;
+        while (allEmployees.stream().filter(e -> e.getGender() == Gender.MALE && e.isActive() && !e.isDevelopmentTeam()).count() < 6) {
             Employee extraMale = new Employee();
-            extraMale.setEmployeeCode("EMP099");
-            extraMale.setFirstName("Extra");
+            extraMale.setEmployeeCode("EMP0" + extraIdx);
+            extraMale.setFirstName("Extra" + extraIdx);
             extraMale.setLastName("Male");
-            extraMale.setEmail("extra.male@test.com");
+            extraMale.setEmail("extra.male" + extraIdx + "@test.com");
             extraMale.setGender(Gender.MALE);
             extraMale.setActive(true);
             extraMale.setDepartment("OPERATIONS");
             extraMale.setDevelopmentTeam(false);
             extraMale.setMaxNightsPerWeek(2);
             employeeRepository.save(extraMale);
+            extraIdx++;
             allEmployees = employeeRepository.findByActiveTrueOrderByIdAsc();
         }
 
@@ -104,20 +106,26 @@ public class Batch89SmartRosterValidationTest {
         Employee sriram = males.get(0);
         Employee jeevan = males.get(1);
 
-        // Configure Morning preference for both
-        EmployeePreference sriramPref = preferenceRepository.findTopByEmployeeIdAndStatusOrderByCreatedAtDesc(sriram.getId(), PreferenceStatus.APPROVED)
-                .orElse(new EmployeePreference());
+        // Configure clean, non-expired Morning preference for both
+        EmployeePreference sriramPref = new EmployeePreference();
         sriramPref.setEmployee(sriram);
         sriramPref.setPreferredShiftTypes("MORNING");
         sriramPref.setAvoidShiftTypes(null);
+        sriramPref.setPreferredOffDays(null);
+        sriramPref.setPreferredWorkingDays(null);
+        sriramPref.setEffectiveFrom(null);
+        sriramPref.setEffectiveTo(null);
         sriramPref.setStatus(PreferenceStatus.APPROVED);
         preferenceRepository.save(sriramPref);
 
-        EmployeePreference jeevanPref = preferenceRepository.findTopByEmployeeIdAndStatusOrderByCreatedAtDesc(jeevan.getId(), PreferenceStatus.APPROVED)
-                .orElse(new EmployeePreference());
+        EmployeePreference jeevanPref = new EmployeePreference();
         jeevanPref.setEmployee(jeevan);
         jeevanPref.setPreferredShiftTypes("MORNING");
         jeevanPref.setAvoidShiftTypes(null);
+        jeevanPref.setPreferredOffDays(null);
+        jeevanPref.setPreferredWorkingDays(null);
+        jeevanPref.setEffectiveFrom(null);
+        jeevanPref.setEffectiveTo(null);
         jeevanPref.setStatus(PreferenceStatus.APPROVED);
         preferenceRepository.save(jeevanPref);
 

@@ -201,8 +201,12 @@ public class Batch120UltimateRosterEngineTest {
             long workCount = list.stream().filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF).count();
 
             if (leaveCount == 0) {
-                assertEquals(1, offCount, "Active employee without leave must have exactly 1 Weekly Off");
-                assertEquals(6, workCount, "Active employee without leave must have exactly 6 working days in 6-day mode");
+                boolean worksSundayNight = list.stream().anyMatch(a -> a.getRosterDate().equals(response.endDate())
+                        && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+                boolean monRecovery = list.stream().anyMatch(a -> a.getRosterDate().equals(response.startDate()) && a.isWeeklyOff());
+                long expectedOffs = (worksSundayNight && !monRecovery) ? 0 : 1;
+                assertEquals(expectedOffs, offCount, "Active employee without leave must have expected Weekly Offs");
+                assertEquals(7 - expectedOffs, workCount, "Active employee without leave must have expected working days in 6-day mode");
             }
         }
     }

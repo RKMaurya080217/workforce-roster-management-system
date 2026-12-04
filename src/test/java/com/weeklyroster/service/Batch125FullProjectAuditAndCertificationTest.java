@@ -575,7 +575,11 @@ public class Batch125FullProjectAuditAndCertificationTest {
                 long offCount = list.stream().filter(com.weeklyroster.dto.response.RosterAssignmentResponse::weeklyOff).count();
 
                 if (leaveCount == 0) {
-                    assertEquals(1, offCount, "Strict invariant violated: Employee " + entry.getKey() + " has " + offCount + " weekly offs instead of exactly 1");
+                    boolean worksSundayNight = list.stream().anyMatch(a -> a.rosterDate().equals(resp.endDate())
+                            && !a.weeklyOff() && !a.onLeave() && a.shiftType() == ShiftType.NIGHT);
+                    boolean monRecovery = list.stream().anyMatch(a -> a.rosterDate().equals(resp.startDate()) && a.weeklyOff());
+                    long expected = (worksSundayNight && !monRecovery) ? 0 : 1;
+                    assertEquals(expected, offCount, "Strict invariant violated: Employee " + entry.getKey() + " has " + offCount + " weekly offs instead of expected " + expected);
                 }
             }
         }

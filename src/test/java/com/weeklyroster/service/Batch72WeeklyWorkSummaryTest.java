@@ -155,7 +155,8 @@ public class Batch72WeeklyWorkSummaryTest {
     void testPriorityHierarchy() {
         Employee emp = createTestEmployee("002");
 
-        LocalDate mon = LocalDate.now().plusWeeks(3).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        // Use a stable future week outside fixed national/religious holidays so only test-created Holiday applies
+        LocalDate mon = LocalDate.of(2027, 7, 5);
         LocalDate tue = mon.plusDays(1);
         LocalDate wed = mon.plusDays(2);
         LocalDate thu = mon.plusDays(3);

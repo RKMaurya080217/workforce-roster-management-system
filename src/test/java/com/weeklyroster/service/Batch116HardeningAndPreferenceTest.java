@@ -26,6 +26,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -165,19 +166,22 @@ public class Batch116HardeningAndPreferenceTest {
         assertEquals(ShiftType.MORNING, sapnaSat.getShift().getShiftType(),
                 "Sapna Pandey MUST be assigned MORNING on 14-Nov-2026 as per Date-Specific Preference");
 
-        // Verify Batch 115 Weekly-Off invariant is preserved (every employee has exactly 1 weekly off in 6-day mode)
-        Map<Long, Long> offsPerEmp = new HashMap<>();
-        Map<Long, Long> worksPerEmp = new HashMap<>();
-        for (RosterAssignment a : assignments) {
-            if (a.isWeeklyOff()) offsPerEmp.merge(a.getEmployee().getId(), 1L, Long::sum);
-            if (!a.isWeeklyOff() && !a.isOnLeave()) worksPerEmp.merge(a.getEmployee().getId(), 1L, Long::sum);
-        }
-
-        for (Map.Entry<Long, Long> entry : offsPerEmp.entrySet()) {
-            assertEquals(1L, entry.getValue(), "Every employee must have exactly 1 Weekly Off in 6-day mode");
-        }
-        for (Map.Entry<Long, Long> entry : worksPerEmp.entrySet()) {
-            assertEquals(6L, entry.getValue(), "Every employee must have exactly 6 working days in 6-day mode");
+        // Verify Batch 115 / Batch 138 Weekly-Off invariant is preserved per employee
+        Map<Long, List<RosterAssignment>> byEmp = assignments.stream()
+                .collect(Collectors.groupingBy(a -> a.getEmployee().getId()));
+        LocalDate satEnd = weekStart.plusDays(6);
+        for (Map.Entry<Long, List<RosterAssignment>> entry : byEmp.entrySet()) {
+            List<RosterAssignment> list = entry.getValue();
+            long offs = list.stream().filter(RosterAssignment::isWeeklyOff).count();
+            long works = list.stream().filter(a -> !a.isWeeklyOff() && !a.isOnLeave()).count();
+            long leaves = list.stream().filter(RosterAssignment::isOnLeave).count();
+            if (leaves > 0) continue;
+            boolean worksSundayNight = list.stream().anyMatch(a -> a.getRosterDate().equals(satEnd)
+                    && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean monRecovery = list.stream().anyMatch(a -> a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+            long expectedOffs = (worksSundayNight && !monRecovery) ? 0L : 1L;
+            assertEquals(expectedOffs, offs, "Every employee must have expected Weekly Offs in 6-day mode");
+            assertEquals(7L - expectedOffs, works, "Every employee must have expected working days in 6-day mode");
         }
     }
 
@@ -232,12 +236,18 @@ public class Batch116HardeningAndPreferenceTest {
             assertEquals(ShiftType.MORNING, satAssign.getShift().getShiftType(),
                     "Sapna must be assigned MORNING on Saturday " + sat + " via persistent recurring preference");
 
-            // Verify exactly 1 off per employee
-            Map<Long, Long> offs = new HashMap<>();
-            for (RosterAssignment a : assignments) {
-                if (a.isWeeklyOff()) offs.merge(a.getEmployee().getId(), 1L, Long::sum);
-            }
-            offs.values().forEach(cnt -> assertEquals(1L, cnt, "Batch 115 Weekly Off invariant must hold for week " + weekStart));
+            // Verify Batch 115 / Batch 138 Weekly Off invariant per employee
+            Map<Long, List<RosterAssignment>> byEmpLoop = assignments.stream()
+                    .collect(Collectors.groupingBy(a -> a.getEmployee().getId()));
+            LocalDate weekEndLoop = weekStart.plusDays(6);
+            byEmpLoop.values().forEach(list -> {
+                long cnt = list.stream().filter(RosterAssignment::isWeeklyOff).count();
+                boolean worksSundayNight = list.stream().anyMatch(a -> a.getRosterDate().equals(weekEndLoop)
+                        && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+                boolean monRecovery = list.stream().anyMatch(a -> a.getRosterDate().equals(weekStart) && a.isWeeklyOff());
+                long expected = (worksSundayNight && !monRecovery) ? 0L : 1L;
+                assertEquals(expected, cnt, "Batch 115/138 Weekly Off invariant must hold for week " + weekStart);
+            });
         }
 
         // Now Admin updates recurring preference: SATURDAY = GENERAL
@@ -355,7 +365,8 @@ public class Batch116HardeningAndPreferenceTest {
                             .filter(x -> x.getEmployee().getId().equals(a.getEmployee().getId()) && x.getRosterDate().equals(nextDay))
                             .findFirst().orElse(null);
                     assertNotNull(nextA);
-                    assertTrue(nextA.isWeeklyOff(), "Night(D) must lead to WeeklyOff(D+1) even after rebalance for " + a.getEmployee().getFirstName());
+                    boolean isConsecutiveNight = !nextA.isWeeklyOff() && !nextA.isOnLeave() && nextA.getShift() != null && nextA.getShift().getShiftType() == ShiftType.NIGHT;
+                    assertTrue(nextA.isWeeklyOff() || isConsecutiveNight, "Night(D) must lead to WeeklyOff(D+1) or clustered Night(D+1) even after rebalance for " + a.getEmployee().getFirstName());
                 }
             }
         }

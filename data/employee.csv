@@ -3,9 +3,9 @@ EMP001,Rajat,Maurya,rkmaurya080217@gmail.com,MALE,true,9123456780,2026-04-14,,OP
 EMP002,Prachi,Mishra,prachimishra07070@gmail.com,FEMALE,true,9111222333,2026-05-02,,OPERATIONS,false,,EMP001
 EMP003,Shriram,IYER,sriramiyer18@gmail.com,MALE,true,,2026-06-18,,OPERATIONS,false,2,
 EMP004,Sapna,Pandey,sapna@cris.com,FEMALE,true,,2026-07-07,,DEVELOPMENT,true,,
-EMP005,Tushar,Chandila,tushar@cris.com,MALE,true,,2026-08-21,,OPERATIONS,false,2,
 EMP006,Divyansh,,divyansh@cris.com,MALE,true,,2026-09-11,,DEVELOPMENT,true,,
 EMP007,Sambhav,Jain,sambhav@cris.com,MALE,true,,2026-10-05,,OPERATIONS,false,1,
+EMP005,Tushar,Chandila,tushar@cris.com,MALE,true,,2026-08-21,,OPERATIONS,false,2,
 EMP008,AutoFirst,AutoLast,autofirst.1793716759182@example.com,MALE,false,Password@123,,,OPERATIONS,false,,
 EMP009,LifecycleUpdated,UserUpdated,lifecycle.1793720434192@example.com,MALE,false,9876543211,,,OPERATIONS,false,,
 EMP010,AutoFirst,AutoLast,autofirst.1793725516422@example.com,MALE,false,Password@123,,,OPERATIONS,false,,
@@ -24,3 +24,4 @@ EMP022,AutoFirst,AutoLast,autofirst.1795922206766@example.com,MALE,false,Passwor
 EMP023,LifecycleUpdated,UserUpdated,lifecycle.1795942720017@example.com,MALE,false,9876543211,,,OPERATIONS,false,,
 EMP024,AutoFirst,AutoLast,autofirst.1795964145207@example.com,MALE,false,Password@123,,,OPERATIONS,false,,
 EMP025,LifecycleUpdated,UserUpdated,lifecycle.1795987165425@example.com,MALE,false,9876543211,,,OPERATIONS,false,,
+EMP026,AutoFirst,AutoLast,autofirst.1796335991167@example.com,MALE,false,Password@123,,,OPERATIONS,false,,

@@ -8,6 +8,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.concurrent.TimeUnit;
@@ -89,12 +90,12 @@ public class DatabaseWriteCoordinator {
      * is opened ONLY AFTER the lock is held. This prevents SQLITE_BUSY_SNAPSHOT completely.
      */
     public <T> T executeTransactionalWrite(Supplier<T> writeAction) {
-        if (!isSqlite() || transactionManager == null) {
-            if (transactionManager != null) {
-                TransactionTemplate template = new TransactionTemplate(transactionManager);
-                return template.execute(status -> writeAction.get());
-            }
-            return writeAction.get();
+        if (transactionManager == null) {
+            return isSqlite() ? executeWrite(writeAction) : writeAction.get();
+        }
+        if (!isSqlite() || TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            return template.execute(status -> writeAction.get());
         }
 
         return executeWrite(() -> {

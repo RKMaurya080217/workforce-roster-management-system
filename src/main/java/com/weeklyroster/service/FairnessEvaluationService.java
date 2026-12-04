@@ -377,14 +377,25 @@ public class FairnessEvaluationService {
                 }
             }
 
-            // Weekly Off rule check: exactly 1 Weekly Off in 6-day mode
-            if (offCount != 1) {
-                // Check if leave or holiday explains off count
-                long leaveCount = empAssignments.stream().filter(RosterAssignment::isOnLeave).count();
-                if (leaveCount == 0) {
-                    mandatoryViolations.add("Exact Weekly Off violation: " + emp.getFirstName() + " has "
-                            + offCount + " Weekly Off(s) (expected exactly 1)");
-                }
+            // Weekly Off rule check: 1 Weekly Off in 6-day mode, or 0 if ending cycle on un-offset Sunday Night (deferred to Monday)
+            long leaveCount = empAssignments.stream().filter(RosterAssignment::isOnLeave).count();
+            boolean worksEndNight = endDate != null && empAssignments.stream().anyMatch(a ->
+                    endDate.equals(a.getRosterDate()) && !a.isWeeklyOff() && !a.isOnLeave()
+                            && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean worksPrevNight = false;
+            if (worksEndNight && assignmentRepository != null && startDate != null) {
+                try {
+                    List<RosterAssignment> prevWorked = assignmentRepository.findWorkedAssignmentsBefore(emp.getId(), startDate);
+                    worksPrevNight = !prevWorked.isEmpty() && prevWorked.get(0).getRosterDate() != null
+                            && prevWorked.get(0).getRosterDate().equals(startDate.minusDays(1))
+                            && prevWorked.get(0).getShift() != null
+                            && prevWorked.get(0).getShift().getShiftType() == ShiftType.NIGHT;
+                } catch (Exception ignored) {}
+            }
+            int expectedOffs = (worksEndNight && !worksPrevNight) ? 0 : 1;
+            if (offCount != expectedOffs && leaveCount == 0) {
+                mandatoryViolations.add("Exact Weekly Off violation: " + emp.getFirstName() + " has "
+                        + offCount + " Weekly Off(s) (expected exactly " + expectedOffs + ")");
             }
 
             totalApplicablePrefs += empApplicablePrefs;

@@ -247,8 +247,8 @@ public class Batch121RealDataBenchmarkReleaseGateTest {
     @DisplayName("B121-03: Scenario B — Previous Sunday Night Forces Monday Recovery Weekly Off Across Boundary")
     void test03_scenarioB_previousSundayNightForcesMondayOff() {
         System.out.println("\n========== [SCENARIO B] PREVIOUS SUNDAY NIGHT -> MONDAY OFF ==========");
-        LocalDate w1Monday = LocalDate.of(2027, 1, 11);
-        LocalDate w2Monday = LocalDate.of(2027, 1, 18);
+        LocalDate w1Monday = LocalDate.of(2027, 2, 1);
+        LocalDate w2Monday = LocalDate.of(2027, 2, 8);
 
         RosterCycleResponse w1 = rosterService.doGenerateWeeklyRoster(w1Monday, GenerationMode.AUTOMATIC, 6);
         assertNotNull(w1);
@@ -608,15 +608,22 @@ public class Batch121RealDataBenchmarkReleaseGateTest {
             Employee emp = empAssigns.get(0).getEmployee();
 
             long offCount = empAssigns.stream().filter(RosterAssignment::isWeeklyOff).count();
-            assertEquals(1, offCount, "Employee " + emp.getFirstName() + " must have exactly 1 Weekly Off in normal week");
+            boolean worksSundayNight = empAssigns.stream().anyMatch(a -> a.getRosterDate().equals(res.endDate())
+                    && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            boolean monRecovery = empAssigns.stream().anyMatch(a -> a.getRosterDate().equals(res.startDate()) && a.isWeeklyOff());
+            long expectedOffs = (worksSundayNight && !monRecovery) ? 0 : 1;
+            assertEquals(expectedOffs, offCount, "Employee " + emp.getFirstName() + " must have expected Weekly Offs in normal week");
 
-            // Check Night -> Next day Off and 12h rest interval
+            // Check Night -> Next day Off or clustered 2nd Night and 12h rest interval
             for (int i = 0; i < empAssigns.size(); i++) {
                 RosterAssignment curr = empAssigns.get(i);
                 if (!curr.isWeeklyOff() && !curr.isOnLeave() && curr.getShift().getShiftType() == ShiftType.NIGHT) {
                     if (i < empAssigns.size() - 1) {
                         RosterAssignment next = empAssigns.get(i + 1);
-                        assertTrue(next.isWeeklyOff(), "Day after Night shift must be WEEKLY OFF for " + emp.getFirstName() + " on " + next.getRosterDate());
+                        boolean isConsecutiveNight = !next.isWeeklyOff() && !next.isOnLeave()
+                                && next.getShift() != null && next.getShift().getShiftType() == ShiftType.NIGHT;
+                        assertTrue(next.isWeeklyOff() || isConsecutiveNight,
+                                "Day after Night shift must be WEEKLY OFF or clustered Night for " + emp.getFirstName() + " on " + next.getRosterDate());
                     }
                 }
 
