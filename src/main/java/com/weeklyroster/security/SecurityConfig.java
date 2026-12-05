@@ -56,7 +56,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/", "/index.html", "/styles.css", "/app.js", "/enterprise-app.js", "/js/**", "/firebase-messaging-sw.js", "/favicon.ico", "/error").permitAll()
+                        .requestMatchers("/", "/index.html", "/styles.css", "/app.js", "/enterprise-app.js", "/js/**", "/fonts/**", "/firebase-messaging-sw.js", "/favicon.ico", "/error").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/login/**", "/api/auth/admin/recovery/**", "/api/public/**", "/api/visitor-stats", "/api/visitor-stats/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/external/v1/ping").hasAnyAuthority("ROLE_EXTERNAL_CLIENT", Role.ROLE_ADMIN.name())
                         .requestMatchers("/api/external/v1/**").hasAnyAuthority("ROLE_EXTERNAL_CLIENT", Role.ROLE_ADMIN.name())

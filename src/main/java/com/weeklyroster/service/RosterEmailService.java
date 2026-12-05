@@ -647,7 +647,7 @@ public class RosterEmailService {
                 } else if (assign.shiftType() != null) {
                     Shift s = shiftMap.get(assign.shiftType());
                     if (s != null && s.getStartTime() != null && s.getEndTime() != null) {
-                        String timing = (assign.shiftType() == ShiftType.NIGHT)
+                        String timing = s.isEffectiveOvernight()
                                 ? String.format("%s–%s next day", s.getStartTime().toString(), s.getEndTime().toString())
                                 : String.format("%s–%s", s.getStartTime().toString(), s.getEndTime().toString());
                         sb.append(String.format("  • %s (%s): %s (%s)%n", dayName, dateStr, assign.shiftType().name(), timing));

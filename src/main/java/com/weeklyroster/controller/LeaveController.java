@@ -7,6 +7,7 @@ import com.weeklyroster.dto.request.ModifyLeaveRequest;
 import com.weeklyroster.dto.response.LeaveResponse;
 import com.weeklyroster.service.LeaveService;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -55,6 +56,14 @@ public class LeaveController {
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<List<LeaveResponse>> pending() {
         return ResponseEntity.ok(leaveService.pending());
+    }
+
+    @GetMapping("/calendar")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<List<LeaveResponse>> calendar(
+            @org.springframework.web.bind.annotation.RequestParam(value = "startDate", required = false) LocalDate startDate,
+            @org.springframework.web.bind.annotation.RequestParam(value = "endDate", required = false) LocalDate endDate) {
+        return ResponseEntity.ok(leaveService.calendarLeaves(startDate, endDate));
     }
 
     @RequestMapping(value = "/{id}/approve", method = {RequestMethod.PUT, RequestMethod.POST})

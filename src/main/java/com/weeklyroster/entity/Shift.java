@@ -44,13 +44,40 @@ public class Shift {
     public boolean isOvernight() { return overnight; }
     public void setOvernight(boolean overnight) { this.overnight = overnight; }
 
+    public boolean isEffectiveOvernight() {
+        return overnight || (startTime != null && endTime != null && endTime.isBefore(startTime));
+    }
+
+    public long getDurationMinutes() {
+        return computeDurationMinutes(shiftType, startTime, endTime, overnight);
+    }
+
+    public String getDurationDisplay() {
+        long mins = getDurationMinutes();
+        if (mins <= 0) return "0h";
+        long h = mins / 60;
+        long m = mins % 60;
+        return m == 0 ? (h + "h") : (h + "h " + m + "m");
+    }
+
+    public static long computeDurationMinutes(ShiftType type, LocalTime start, LocalTime end, boolean overnightFlag) {
+        if (type == ShiftType.OFF || start == null || end == null) {
+            return 0L;
+        }
+        long mins = java.time.Duration.between(start, end).toMinutes();
+        if (overnightFlag || !end.isAfter(start)) {
+            mins += 24L * 60L;
+        }
+        return mins;
+    }
+
     public String getTimingDisplay() {
         if (shiftType == ShiftType.OFF || startTime == null || endTime == null) {
             return "No working hours";
         }
         String startStr = startTime.toString();
         String endStr = endTime.toString();
-        if (overnight) {
+        if (isEffectiveOvernight()) {
             return startStr + " - " + endStr + " next day";
         }
         return startStr + " - " + endStr;

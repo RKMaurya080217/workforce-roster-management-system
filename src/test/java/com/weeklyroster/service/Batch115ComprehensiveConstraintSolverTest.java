@@ -261,7 +261,10 @@ public class Batch115ComprehensiveConstraintSolverTest {
     @DisplayName("07. Hard Invariant 7: Joining and Resignation Boundaries Respected")
     void test07_JoiningAndResignationBoundariesRespected() {
         Employee tushar = employeeRepository.findAll().stream()
-                .filter(e -> "Tushar".equalsIgnoreCase(e.getFirstName())).findFirst().orElseThrow();
+                .filter(e -> "Tushar".equalsIgnoreCase(e.getFirstName())
+                        || "Jeevan".equalsIgnoreCase(e.getFirstName())
+                        || "EMP005".equalsIgnoreCase(e.getEmployeeCode()))
+                .findFirst().orElseThrow();
 
         LocalDate futureJoining = LocalDate.of(2027, 1, 1);
         tushar.setJoiningDate(futureJoining);

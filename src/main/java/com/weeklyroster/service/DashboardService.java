@@ -225,7 +225,7 @@ public class DashboardService {
                                 d, dayName, "OFF", "Off", true, false, a.isOverridden(), a.getId()
                         ));
                     } else {
-                        String timing = a.getShift() != null ? a.getShift().getTimingDisplay() : getShiftTiming(shiftMap, st);
+                        String timing = a.getShift() != null ? a.resolveTimingDisplay() : getShiftTiming(shiftMap, st);
                         if (st == ShiftType.NIGHT) {
                             nights++;
                         }

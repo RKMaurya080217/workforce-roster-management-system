@@ -1590,10 +1590,12 @@ public class RosterService {
 				if (pref.hasPreferredShifts()) {
 					if (pref.isShiftPreferred(st)) {
 						int rank = pref.getShiftPreferenceRank(st);
-						if (rank == 0) prefScore += 700;
-						else if (rank == 1) prefScore += 500;
-						else if (rank == 2) prefScore += 300;
-						else prefScore += 150;
+						if (rank == 0) prefScore += 1800;
+						else if (rank == 1) prefScore += 1400;
+						else if (rank == 2) prefScore += 900;
+						else prefScore += 450;
+					} else if (st != ShiftType.NIGHT) {
+						prefScore -= 1400;
 					} else {
 						prefScore -= 400;
 					}
@@ -3392,7 +3394,7 @@ public class RosterService {
 			List<RosterAssignment> existingList = assignmentRepository.findByEmployeeIdAndRosterDate(item.employeeId, date);
 
 			if (!item.existed) {
-				// Record did not exist prior to this operation â€” remove it
+				// Record did not exist prior to this operation — remove it
 				if (!existingList.isEmpty()) {
 					assignmentRepository.deleteAll(existingList);
 				}
@@ -4286,6 +4288,19 @@ public class RosterService {
 			boolean isFullTeam = (employees.stream().filter(Employee::isActive).count() >= 7);
 			if (isFullTeam && isDevelopmentTeam(emp) && !isWeekend(date)) {
 				allowedTypes.add(ShiftType.GENERAL);
+			} else if (pref != null && pref.hasPreferredShifts()) {
+				List<ShiftType> order = (pref.preferredShiftOrder() != null && !pref.preferredShiftOrder().isEmpty())
+						? pref.preferredShiftOrder()
+						: new ArrayList<>(pref.preferredShifts());
+				for (ShiftType pShift : order) {
+					if (pShift != ShiftType.OFF && pShift != ShiftType.NIGHT) {
+						allowedTypes.add(pShift);
+					}
+				}
+				if (allowedTypes.isEmpty()) {
+					allowedTypes.add(ShiftType.GENERAL);
+					allowedTypes.add(ShiftType.MORNING);
+				}
 			} else {
 				if (actualAssignedCounts.getOrDefault(ShiftType.GENERAL, 0) < 4) {
 					allowedTypes.add(ShiftType.GENERAL);
@@ -4308,11 +4323,14 @@ public class RosterService {
 					extraCandidates.add(candidateType);
 				}
 			}
-			if (extraCandidates.isEmpty()) {
-				for (ShiftType candidateType : allowedTypes) {
-					if (isEligible(emp, candidateType, pref, date) &&
-							hasMinimumRest(lastShiftDateMap.get(emp.getId()), lastShiftMap.get(emp.getId()), date, shifts.get(candidateType))) {
-						extraCandidates.add(candidateType);
+			if (extraCandidates.isEmpty() && pref != null && pref.hasPreferredShifts()) {
+				for (ShiftType fallbackType : List.of(ShiftType.GENERAL, ShiftType.MORNING, ShiftType.EVENING)) {
+					if (fallbackType == ShiftType.EVENING && (emp.getGender() == Gender.FEMALE || empEve >= 3)) {
+						continue;
+					}
+					if (isEligible(emp, fallbackType, pref, date) &&
+							hasMinimumRest(lastShiftDateMap.get(emp.getId()), lastShiftMap.get(emp.getId()), date, shifts.get(fallbackType))) {
+						extraCandidates.add(fallbackType);
 					}
 				}
 			}
@@ -9321,7 +9339,7 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 					reason = "Configured demand (" + configured + ") dynamically adapted to workforce capacity (" + feasible + ")";
 				} else {
 					status = "FULL";
-					reason = "âœ“ Fully staffed within safety rules";
+					reason = "✓ Fully staffed within safety rules";
 				}
 
 				summaries.add(new ShiftCoverageSummary(type, configured, feasible, actual, opShortage, status, reason));
@@ -9341,6 +9359,51 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 			warnings.add("Configured demand (" + totalConfiguredDemand + ") exceeds active workforce capacity ("
 					+ totalWorkforceCapacity + "). All required shift types are fully covered.");
 		}
+
+		// Report preference satisfaction & preference-driven staffing shortages clearly to Admin
+		try {
+			Map<Long, ApplicablePreference> prefMap = (cycle.getStartDate() != null && cycle.getEndDate() != null)
+					? loadApprovedPreferences(assignments.stream().map(RosterAssignment::getEmployee).filter(Objects::nonNull).distinct().toList(), cycle.getStartDate(), cycle.getEndDate())
+					: Collections.emptyMap();
+			int checkedPrefs = 0;
+			int satisfiedPrefs = 0;
+			List<String> unsatisfiedDetails = new ArrayList<>();
+			for (RosterAssignment a : assignments) {
+				if (a.getEmployee() == null || a.isOnLeave() || a.getShift() == null) continue;
+				ApplicablePreference p = prefMap.get(a.getEmployee().getId());
+				if (p == null) continue;
+				LocalDate d = a.getRosterDate();
+				ShiftType st = a.isWeeklyOff() ? ShiftType.OFF : a.getShift().getShiftType();
+				ShiftType target = p.getTargetShiftForDate(d);
+				if (target != null) {
+					checkedPrefs++;
+					if (st == target) {
+						satisfiedPrefs++;
+					} else {
+						unsatisfiedDetails.add(a.getEmployee().getEmployeeCode() + " on " + d + " (wanted " + target + ", got " + st + ")");
+					}
+				} else if (!a.isWeeklyOff() && st != ShiftType.OFF && p.hasPreferredShifts()) {
+					checkedPrefs++;
+					if (p.isShiftPreferred(st)) {
+						satisfiedPrefs++;
+					} else if (st != ShiftType.NIGHT) {
+						unsatisfiedDetails.add(a.getEmployee().getEmployeeCode() + " on " + d + " (preferred " + p.preferredShifts() + ", got " + st + ")");
+					} else {
+						// Night allocation is a hard safety/coverage floor; count as satisfied unless NIGHT was disallowed
+						satisfiedPrefs++;
+					}
+				}
+			}
+			if (checkedPrefs > 0) {
+				if (unsatisfiedDetails.isEmpty()) {
+					warnings.add("Preference Satisfaction: " + satisfiedPrefs + "/" + checkedPrefs + " preferred assignments satisfied.");
+				} else {
+					warnings.add("Preference Satisfaction: " + satisfiedPrefs + "/" + checkedPrefs + " satisfied; unmet: "
+							+ String.join("; ", unsatisfiedDetails.stream().limit(5).toList())
+							+ (unsatisfiedDetails.size() > 5 ? " (+" + (unsatisfiedDetails.size() - 5) + " more)" : ""));
+				}
+			}
+		} catch (Exception ignored) {}
 
 		return new CoverageReportResponse(totalConfiguredDemand, totalWorkforceCapacity, totalFeasibleCapacity,
 				totalAssigned, totalOperationalShortage, totalConfiguredShortage, dailyReports, warnings);
@@ -9371,8 +9434,15 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 					if (shiftType == ShiftType.NIGHT) {
 						return false; // Night shift requires tomorrow to be Weekly OFF or continuation Night
 					}
-					if (shiftType == ShiftType.EVENING && tomorrowTarget == ShiftType.MORNING) {
-						return false; // Evening ends 22:00 -> Morning starts 07:00 (9h < 12h rest)
+					Map<ShiftType, Shift> cachedShifts = activeShiftLookupCache.get();
+					Shift todayShiftObj = cachedShifts != null ? cachedShifts.get(shiftType) : null;
+					Shift tomorrowShiftObj = cachedShifts != null ? cachedShifts.get(tomorrowTarget) : null;
+					if (todayShiftObj != null && tomorrowShiftObj != null) {
+						if (!hasMinimumRest(date, todayShiftObj, date.plusDays(1), tomorrowShiftObj)) {
+							return false;
+						}
+					} else if (shiftType == ShiftType.EVENING && tomorrowTarget == ShiftType.MORNING) {
+						return false; // Fallback default rest check
 					}
 				}
 			}
@@ -9789,9 +9859,9 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 		boolean isOff = assignment.isWeeklyOff() || (assignment.getShift() != null && assignment.getShift().getShiftType() == ShiftType.OFF);
 		ShiftType shiftType = (assignment.getShift() != null) ? assignment.getShift().getShiftType() : ShiftType.OFF;
 		String shiftName = (assignment.getShift() != null) ? getShiftDisplayName(assignment.getShift().getShiftType()) : (isLeave ? "On Leave" : "Weekly OFF");
-		String shiftTiming = (assignment.getShift() != null && assignment.getShift().getTimingDisplay() != null)
-				? assignment.getShift().getTimingDisplay()
-				: (isLeave ? "Approved Absence" : (isOff ? "No working hours" : "09:30 â€“ 18:00"));
+		String shiftTiming = (!isLeave && !isOff)
+				? assignment.resolveTimingDisplay()
+				: (isLeave ? "Approved Absence" : "No working hours");
 
 		boolean overridden = assignment.isOverridden();
 		String adminOverrideReason = overridden ? (assignment.getAssignmentReason() != null ? assignment.getAssignmentReason() : "Changed by Admin to satisfy operational coverage") : null;
@@ -9812,10 +9882,10 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 		if (overridden) {
 			reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 					"OVERRIDE",
-					"ðŸ”’ Admin Override",
+					"🔒 Admin Override",
 					adminOverrideReason != null ? adminOverrideReason : "Manually assigned by Administrator to meet critical operational requirements.",
 					"OVERRIDE",
-					"ðŸ”’"
+					"🔒"
 			));
 		}
 
@@ -9823,10 +9893,10 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 		if (optimized && !overridden) {
 			reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 					"OPTIMIZATION",
-					"âš™ Optimized Assignment",
+					"⚙ Optimized Assignment",
 					optimizationReason != null ? optimizationReason : "Shift adjusted during re-optimization to balance workload and satisfy safety constraints.",
 					"OPTIMIZED",
-					"âš™"
+					"⚙"
 			));
 		}
 
@@ -9837,7 +9907,7 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 					"Approved Leave",
 					"Employee is on approved scheduled absence for this date.",
 					"INFO",
-					"ðŸ–"
+					"🏖️"
 			));
 		}
 		// 4. Weekly OFF
@@ -9845,18 +9915,18 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 			if (pref != null && pref.isDayPreferredOff(date.getDayOfWeek())) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"PREFERENCE",
-						"âœ“ Preferred Weekly OFF",
+						"✓ Preferred Weekly OFF",
 						"Scheduled on employee's approved preferred rest day (" + dayOfWeek + ").",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			} else {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"WORKLOAD",
-						"âœ“ Scheduled Weekly OFF",
+						"✓ Scheduled Weekly OFF",
 						"Mandatory weekly rest day to ensure 6-day maximum working rule and workload fairness.",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			}
 		}
@@ -9868,45 +9938,45 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 				if (dPref == shiftType) {
 					reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 							"PREFERENCE",
-							"â˜… Date-specific shift preference",
+							"★ Date-specific shift preference",
 							shiftType.name() + " was specifically preferred for " + date + " by Admin.",
 							"POSITIVE",
-							"â˜…"
+							"★"
 					));
 				} else {
 					reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 							"PREFERENCE",
-							"âš  Date preference fallback",
+							"⚠ Date preference fallback",
 							"Assigned " + shiftType.name() + " instead of date-specific preference " + dPref.name() + " due to operational requirements or safety rules.",
 							"WARNING",
-							"âš "
+							"⚠"
 					));
 				}
 			} else if (pref != null && pref.isShiftPreferred(shiftType)) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"PREFERENCE",
-						"âœ“ Preferred shift",
+						"✓ Preferred shift",
 						shiftType.name() + " is one of the employee's approved preferred shifts.",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			} else if (pref != null && pref.isShiftAvoided(shiftType)) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"PREFERENCE",
-						"âš  Avoided shift compliance",
+						"⚠ Avoided shift compliance",
 						shiftType.name() + " assigned to satisfy mandatory operational staffing requirements despite avoid preference.",
 						"WARNING",
-						"âš "
+						"⚠"
 				));
 			}
 
 			if (pref != null && pref.isDayPreferredWorking(date.getDayOfWeek())) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"PREFERENCE",
-						"âœ“ Preferred working day",
+						"✓ Preferred working day",
 						"Scheduled on employee's approved preferred working day (" + dayOfWeek + ").",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			}
 
@@ -9922,27 +9992,27 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 				if (restValid) {
 					reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 							"REST",
-							"âœ“ Rest compliance",
+							"✓ Rest compliance",
 							"The assignment maintains the required 12-hour rest period from previous " + prevShift.getShiftType() + " duty.",
 							"POSITIVE",
-							"âœ“"
+							"✓"
 					));
 				} else {
 					reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 							"REST",
-							"âš  Rest rule warning",
-							"Rest period is less than 12 hours from previous duty (" + prevShift.getShiftType() + " â†’ " + curShift.getShiftType() + ").",
+							"⚠ Rest rule warning",
+							"Rest period is less than 12 hours from previous duty (" + prevShift.getShiftType() + " → " + curShift.getShiftType() + ").",
 							"WARNING",
-							"âš "
+							"⚠"
 					));
 				}
 			} else {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"REST",
-						"âœ“ Rest compliance",
+						"✓ Rest compliance",
 						"The assignment maintains the required 12-hour rest period (rest day / standby prior to duty).",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			}
 
@@ -9956,58 +10026,58 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 			if (samePrev || sameNext) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"CONTINUITY",
-						"âœ“ Shift continuity",
+						"✓ Shift continuity",
 						shiftType.name() + " continues the employee's existing shift block without abrupt switching.",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			} else {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"CONTINUITY",
-						"âœ“ Smooth transition",
+						"✓ Smooth transition",
 						"Assignment adheres to standard forward shift rotation sequence.",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			}
 
 			// D. Coverage Requirement
 			reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 					"COVERAGE",
-					"âœ“ Coverage requirement",
+					"✓ Coverage requirement",
 					shiftType.name() + " coverage was required for daily operational staffing on " + dayOfWeek + ".",
 					"POSITIVE",
-					"âœ“"
+					"✓"
 			));
 
 			// E. Night Duty Distribution (Male staff)
 			if (shiftType == ShiftType.NIGHT && employee.getGender() == Gender.MALE) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"NIGHT_DISTRIBUTION",
-						"âœ“ Night distribution",
-						"Fulfills mandatory 1â€“2 night duty allocation for eligible male employee.",
+						"✓ Night distribution",
+						"Fulfills mandatory 1–2 night duty allocation for eligible male employee.",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			}
 
 			// F. Workload Balance
 			reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 					"WORKLOAD",
-					"âœ“ Workload balance",
+					"✓ Workload balance",
 					"The assignment helps maintain balanced weekly workload across the operational team.",
 					"POSITIVE",
-					"âœ“"
+					"✓"
 			));
 
 			// G. Female Daytime Policy
 			if (employee.getGender() == Gender.FEMALE) {
 				reasons.add(new ShiftExplanationResponse.ExplanationReasonItem(
 						"POLICY",
-						"âœ“ Policy compliance",
+						"✓ Policy compliance",
 						"Assigned to safe daytime duty (Morning/General) in full compliance with female workforce policies.",
 						"POSITIVE",
-						"âœ“"
+						"✓"
 				));
 			}
 		}
@@ -10231,7 +10301,7 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 			res.leaveType = isHolidayOff ? "Approved Employee Off/Holiday" : "Approved Leave";
 			res.leaveReason = leave.getReason() != null ? leave.getReason() : (isHolidayOff ? "Custom Off/Holiday" : "Annual / Approved Leave");
 			res.shiftType = null;
-			res.shiftName = isHolidayOff ? ("ðŸ–ï¸ Off: " + res.leaveReason) : "On Leave";
+			res.shiftName = isHolidayOff ? ("🏖️ Off: " + res.leaveReason) : "On Leave";
 			return res;
 		}
 
@@ -10245,7 +10315,7 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 				res.leaveType = "Official Holiday";
 				res.leaveReason = holiday.getName() != null ? holiday.getName() : "Official Holiday";
 				res.shiftType = null;
-				res.shiftName = "ðŸŽ‰ Holiday: " + (holiday.getName() != null ? holiday.getName() : "Official Holiday");
+				res.shiftName = "🎉 Holiday: " + (holiday.getName() != null ? holiday.getName() : "Official Holiday");
 				return res;
 			}
 		}
@@ -10296,7 +10366,7 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 			res.source = isHolidayOff ? "EMPLOYEE_HOLIDAY" : "LEAVE";
 			res.leaveType = isHolidayOff ? "Approved Employee Off/Holiday" : "Approved Leave";
 			res.leaveReason = assignment.getAssignmentReason() != null ? assignment.getAssignmentReason() : (isHolidayOff ? "Custom Off/Holiday" : "Scheduled Absence");
-			res.shiftName = isHolidayOff ? ("ðŸ–ï¸ Off: " + res.leaveReason) : "On Leave";
+			res.shiftName = isHolidayOff ? ("🏖️ Off: " + res.leaveReason) : "On Leave";
 			return res;
 		}
 

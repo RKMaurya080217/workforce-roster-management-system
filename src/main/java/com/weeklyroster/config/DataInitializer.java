@@ -2,10 +2,13 @@ package com.weeklyroster.config;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.weeklyroster.entity.Employee;
@@ -25,6 +28,9 @@ public class DataInitializer {
 			ShiftRepository shiftRepository, PasswordEncoder passwordEncoder,
 			ShiftCapacityProperties capacityProperties, CsvEmployeeLoader csvEmployeeLoader,
 			org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
+			Environment environment,
+			@Value("${wrms.sync.auto-seed-on-empty:true}") boolean autoSeedOnEmpty,
+			@Value("${wrms.sync.auto-sync-on-startup:false}") boolean autoSyncOnStartup,
 			@org.springframework.beans.factory.annotation.Autowired(required = false) com.weeklyroster.service.EmployeeMasterSyncService employeeMasterSyncService) {
 		return args -> {
 			fixSqliteAuditActionCheckConstraint(jdbcTemplate);
@@ -75,35 +81,80 @@ public class DataInitializer {
 				userRepository.save(admin);
 			}
 
-			// Clean up any stray ephemeral test employees left in local database
+			// Clean up any stray ephemeral test employees and orphaned test user accounts left in local database
 			employeeRepository.findAll().stream()
 					.filter(e -> (e.getEmployeeCode() != null && e.getEmployeeCode().toUpperCase().startsWith("B73LOCAL"))
 							|| "SQLite".equalsIgnoreCase(e.getFirstName())
-							|| "Tester".equalsIgnoreCase(e.getLastName()))
+							|| "Tester".equalsIgnoreCase(e.getLastName())
+							|| ("AutoFirst".equalsIgnoreCase(e.getFirstName()) && "AutoLast".equalsIgnoreCase(e.getLastName())
+									&& e.getEmail() != null && e.getEmail().toLowerCase().endsWith("@example.com"))
+							|| ("LifecycleUpdated".equalsIgnoreCase(e.getFirstName()) && "UserUpdated".equalsIgnoreCase(e.getLastName())
+									&& e.getEmail() != null && e.getEmail().toLowerCase().endsWith("@example.com")))
 					.forEach(e -> {
-						if (e.getEmployeeCode() != null) {
-							userRepository.findByUsernameIgnoreCase(e.getEmployeeCode()).ifPresent(userRepository::delete);
-						}
+						User linked = e.getUser();
+						String code = e.getEmployeeCode();
+						e.setUser(null);
+						employeeRepository.saveAndFlush(e);
 						employeeRepository.delete(e);
+						employeeRepository.flush();
+						if (linked != null && linked.getId() != null) {
+							userRepository.findById(linked.getId()).ifPresent(userRepository::delete);
+						}
+						if (code != null) {
+							userRepository.findByUsernameIgnoreCase(code).ifPresent(userRepository::delete);
+						}
 					});
 
-			if (employeeMasterSyncService != null) {
-				employeeMasterSyncService.syncOnStartup();
-			} else {
-				List<SeedEmployee> employees = csvEmployeeLoader.loadEmployees();
-				for (SeedEmployee seed : employees) {
-					if (!employeeRepository.existsByEmployeeCode(seed.getEmployeeCode())) {
-						Employee emp = new Employee();
-						emp.setEmployeeCode(seed.getEmployeeCode());
-						emp.setFirstName(seed.getFirstName());
-						emp.setLastName(seed.getLastName() == null ? "" : seed.getLastName());
-						emp.setEmail(seed.getEmail());
-						emp.setGender(seed.getGender());
-						if (seed.getContactNumber() != null) {
-							emp.setContactNumber(seed.getContactNumber());
+			// Clean orphaned test-only user rows with no linked employee
+			java.util.Set<Long> linkedUserIds = employeeRepository.findAll().stream()
+					.map(Employee::getUser)
+					.filter(java.util.Objects::nonNull)
+					.map(User::getId)
+					.filter(java.util.Objects::nonNull)
+					.collect(java.util.stream.Collectors.toSet());
+			userRepository.findAll().stream()
+					.filter(u -> u.getRole() == Role.ROLE_EMPLOYEE
+							&& u.getId() != null
+							&& !linkedUserIds.contains(u.getId())
+							&& u.getUsername() != null
+							&& (u.getUsername().toLowerCase().startsWith("b73local")
+									|| "sqlitetest".equalsIgnoreCase(u.getUsername())))
+					.forEach(userRepository::delete);
+
+			boolean isProdProfile = environment != null
+					&& environment.acceptsProfiles(Profiles.of("prod", "production"));
+			boolean isTestProfile = environment != null
+					&& environment.acceptsProfiles(Profiles.of("test"));
+			long currentEmpCount = employeeRepository.count();
+
+			if (!isProdProfile) {
+				if (currentEmpCount == 0 && autoSeedOnEmpty) {
+					if (employeeMasterSyncService != null && employeeMasterSyncService.resolveCanonicalFile().exists()) {
+						employeeMasterSyncService.syncOnStartup();
+					} else {
+						List<SeedEmployee> employees = csvEmployeeLoader.loadEmployees();
+						for (SeedEmployee seed : employees) {
+							if ("AutoFirst".equalsIgnoreCase(seed.getFirstName())
+									|| "LifecycleUpdated".equalsIgnoreCase(seed.getFirstName())
+									|| (seed.getEmail() != null && seed.getEmail().toLowerCase().endsWith("@example.com"))) {
+								continue;
+							}
+							if (!employeeRepository.existsByEmployeeCode(seed.getEmployeeCode())) {
+								Employee emp = new Employee();
+								emp.setEmployeeCode(seed.getEmployeeCode());
+								emp.setFirstName(seed.getFirstName());
+								emp.setLastName(seed.getLastName() == null ? "" : seed.getLastName());
+								emp.setEmail(seed.getEmail());
+								emp.setGender(seed.getGender());
+								if (seed.getContactNumber() != null) {
+									emp.setContactNumber(seed.getContactNumber());
+								}
+								employeeRepository.save(emp);
+							}
 						}
-						employeeRepository.save(emp);
 					}
+				} else if (autoSyncOnStartup && employeeMasterSyncService != null) {
+					employeeMasterSyncService.syncOnStartup();
 				}
 			}
 
@@ -122,6 +173,12 @@ public class DataInitializer {
 					user.setRole(Role.ROLE_EMPLOYEE);
 					user.setPassword(passwordEncoder.encode("password123"));
 					user.setEnabled(emp.isActive());
+					user = userRepository.save(user);
+				} else if (user.isEnabled() != emp.isActive() || user.getRole() == null) {
+					user.setEnabled(emp.isActive());
+					if (user.getRole() == null) {
+						user.setRole(Role.ROLE_EMPLOYEE);
+					}
 					user = userRepository.save(user);
 				}
 				boolean empNeedsSave = false;
@@ -299,6 +356,15 @@ public class DataInitializer {
 			System.out.println(">>> Added assignment_source column to roster_assignments <<<");
 		} catch (Exception ignored) {
 		}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_start_time TIME NULL");
+		} catch (Exception ignored) {}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_end_time TIME NULL");
+		} catch (Exception ignored) {}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_overnight BOOLEAN NULL");
+		} catch (Exception ignored) {}
 		try {
 			int updatedManual = jdbcTemplate.update("UPDATE roster_assignments SET manual_assignment = 0 WHERE manual_assignment IS NULL");
 			if (updatedManual > 0) {

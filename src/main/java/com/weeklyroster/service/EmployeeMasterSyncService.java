@@ -45,8 +45,8 @@ public class EmployeeMasterSyncService {
     @Value("${wrms.sync.employee-csv.path:data/employee.csv}")
     private String primaryCsvPath = "data/employee.csv";
 
-    @Value("${wrms.sync.employee-csv.mirror-classpath:true}")
-    private boolean mirrorClasspath = true;
+    @Value("${wrms.sync.employee-csv.mirror-classpath:false}")
+    private boolean mirrorClasspath = false;
 
     private final ReentrantLock syncLock = new ReentrantLock();
     private final AtomicBoolean isSyncingOrExporting = new AtomicBoolean(false);

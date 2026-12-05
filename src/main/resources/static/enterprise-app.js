@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    ENTERPRISE FEATURES MODULE (WRMS Enterprise v2.0)
    1. Roster Analytics Dashboard
    2. Smart Roster Conflict Detector / Validator
@@ -1312,7 +1312,7 @@ async function renderAdminWorkloadView() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="card"><div class="empty-state-box text-danger">⚠️ ️ï¸  Error loading workload analytics: ${escapeHTML(err.message)}</div></div>`;
+    container.innerHTML = `<div class="card"><div class="empty-state-box text-danger">${(window.WRMS_ICONS && window.WRMS_ICONS.alert) || '⚠'} Error loading workload analytics: ${escapeHTML(err.message)}</div></div>`;
   }
 }
 
@@ -2119,7 +2119,7 @@ async function renderEmployeeHandoversTabHTML() {
       </div>
     `;
   } catch (err) {
-    return `<div class="card"><div class="empty-state-box text-danger">⚠️ ️ï¸  Error loading handovers: ${escapeHTML(err.message)}</div></div>`;
+    return `<div class="card"><div class="empty-state-box text-danger">${(window.WRMS_ICONS && window.WRMS_ICONS.alert) || '⚠'} Error loading handovers: ${escapeHTML(err.message)}</div></div>`;
   }
 }
 

@@ -231,6 +231,18 @@ public class LeaveService {
     }
 
     @Transactional(readOnly = true)
+    public List<LeaveResponse> calendarLeaves(LocalDate startDate, LocalDate endDate) {
+        LocalDate effectiveStart = startDate != null ? startDate : LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).minusDays(7);
+        LocalDate effectiveEnd = endDate != null ? endDate : effectiveStart.plusMonths(6);
+        return leaveRepository.findByStartDateLessThanEqualAndEndDateGreaterThanEqual(effectiveEnd, effectiveStart).stream()
+                .filter(l -> l.getStatus() != LeaveStatus.CANCELLED)
+                .sorted(java.util.Comparator.comparing(LeaveRequest::getStartDate)
+                        .thenComparing(l -> l.getEmployee() != null && l.getEmployee().getId() != null ? l.getEmployee().getId() : 0L))
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<LeaveResponse> pending() {
         return leaveRepository.findByStatusInOrderByRequestedAtAsc(
                 List.of(LeaveStatus.PENDING, LeaveStatus.PENDING_MODIFICATION, LeaveStatus.PENDING_CANCELLATION)

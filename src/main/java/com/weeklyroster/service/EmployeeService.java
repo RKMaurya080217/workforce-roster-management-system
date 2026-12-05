@@ -207,17 +207,21 @@ public class EmployeeService {
 			throw new BusinessException("Employee email already exists");
 		}
 
-		User user = null;
-		if (request.username() != null && !request.username().isBlank()) {
-			if (userRepository.existsByUsername(request.username())) {
-				throw new BusinessException("Username already exists");
-			}
-			user = new User();
-			user.setUsername(request.username());
-			user.setPassword(passwordEncoder.encode(request.password() == null ? "password123" : request.password()));
-			user.setRole(Role.ROLE_EMPLOYEE);
-			user = userRepository.save(user);
+		String targetUsername = (request.username() != null && !request.username().isBlank())
+				? request.username().trim().toLowerCase()
+				: code.toLowerCase();
+		if (userRepository.existsByUsernameIgnoreCase(targetUsername)) {
+			throw new BusinessException("Username already exists: " + targetUsername);
 		}
+		String rawPassword = (request.password() != null && !request.password().isBlank())
+				? request.password()
+				: "password123";
+		User user = new User();
+		user.setUsername(targetUsername);
+		user.setPassword(passwordEncoder.encode(rawPassword));
+		user.setRole(Role.ROLE_EMPLOYEE);
+		user.setEnabled(true);
+		user = userRepository.save(user);
 
 		Employee employee = new Employee();
 		apply(employee, request);
@@ -268,14 +272,38 @@ public class EmployeeService {
 		}
 		apply(employee, request);
 		employee.setEmployeeCode(normalizedCode);
-		if (employee.getUser() != null) {
-			String expectedUsername = normalizedCode.toLowerCase();
-			if (!expectedUsername.equalsIgnoreCase(employee.getUser().getUsername())) {
+		String expectedUsername = normalizedCode.toLowerCase();
+		User empUser = employee.getUser();
+		if (empUser == null) {
+			empUser = userRepository.findByUsernameIgnoreCase(expectedUsername).orElseGet(() -> {
+				User u = new User();
+				u.setUsername(expectedUsername);
+				u.setRole(Role.ROLE_EMPLOYEE);
+				u.setPassword(passwordEncoder.encode(
+						(request.password() != null && !request.password().isBlank()) ? request.password() : "password123"));
+				u.setEnabled(employee.isActive());
+				return userRepository.save(u);
+			});
+			employee.setUser(empUser);
+		} else {
+			boolean userChanged = false;
+			if (!expectedUsername.equalsIgnoreCase(empUser.getUsername())) {
 				if (userRepository.existsByUsernameIgnoreCase(expectedUsername)) {
 					throw new BusinessException("Cannot sync login ID '" + expectedUsername + "' because username already exists");
 				}
-				employee.getUser().setUsername(expectedUsername);
-				userRepository.save(employee.getUser());
+				empUser.setUsername(expectedUsername);
+				userChanged = true;
+			}
+			if (empUser.isEnabled() != employee.isActive()) {
+				empUser.setEnabled(employee.isActive());
+				userChanged = true;
+			}
+			if (request.password() != null && !request.password().isBlank()) {
+				empUser.setPassword(passwordEncoder.encode(request.password()));
+				userChanged = true;
+			}
+			if (userChanged) {
+				userRepository.save(empUser);
 			}
 		}
 		Employee saved = employeeRepository.save(employee);
@@ -424,6 +452,19 @@ public class EmployeeService {
 
 		if (emp.getUser() != null) {
 			emp.getUser().setEnabled(emp.isActive());
+			userRepository.save(emp.getUser());
+		} else if (emp.isActive() && emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank()) {
+			String expectedUsername = emp.getEmployeeCode().trim().toLowerCase();
+			User user = userRepository.findByUsernameIgnoreCase(expectedUsername).orElseGet(() -> {
+				User u = new User();
+				u.setUsername(expectedUsername);
+				u.setRole(Role.ROLE_EMPLOYEE);
+				u.setPassword(passwordEncoder.encode("password123"));
+				u.setEnabled(true);
+				return userRepository.save(u);
+			});
+			user.setEnabled(true);
+			emp.setUser(userRepository.save(user));
 		}
 		if (employeeMasterSyncService != null) {
 			employeeMasterSyncService.exportCanonicalCsv();

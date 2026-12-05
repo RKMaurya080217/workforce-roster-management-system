@@ -125,7 +125,7 @@ public class ExportCenterService {
                     }
                     Employee e = a.getEmployee();
                     String statusStr = a.isOnLeave() ? "ON_LEAVE" : (a.isWeeklyOff() ? "WEEKLY_OFF" : "WORKING");
-                    String timingStr = (s != null && !a.isWeeklyOff() && !a.isOnLeave()) ? s.getTimingDisplay() : "-";
+                    String timingStr = (s != null && !a.isWeeklyOff() && !a.isOnLeave()) ? a.resolveTimingDisplay() : "-";
                     rows.add(new String[]{
                             a.getRosterDate() != null ? a.getRosterDate().toString() : "-",
                             e != null ? e.getEmployeeCode() : "-",
