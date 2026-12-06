@@ -46,8 +46,13 @@ public class PushNotificationController {
         Map<String, Object> config = new LinkedHashMap<>();
         boolean enabled = firebaseConfig.isEnabled();
         boolean isWebReady = firebaseConfig.isWebConfigured();
+        boolean isServerReady = firebaseConfig.isServerConfigured();
         config.put("enabled", enabled && isWebReady);
         config.put("configured", isWebReady);
+        config.put("webConfigured", isWebReady);
+        config.put("serverConfigured", isServerReady);
+        config.put("inAppSseEnabled", true);
+        config.put("mode", (enabled && isWebReady) ? "FCM_AND_IN_APP" : "IN_APP_SSE_AND_BROWSER");
         if (enabled && isWebReady) {
             config.put("apiKey", firebaseConfig.getWebApiKey());
             config.put("projectId", firebaseConfig.getProjectId());
@@ -55,7 +60,7 @@ public class PushNotificationController {
             config.put("appId", firebaseConfig.getAppId());
             config.put("vapidKey", firebaseConfig.getVapidKey());
         } else {
-            config.put("reason", "FCM web public credentials not configured");
+            config.put("reason", "Built-in In-App SSE & Browser notifications are active; optional external FCM Web Push keys are not configured.");
         }
         return ResponseEntity.ok(config);
     }
@@ -105,7 +110,10 @@ public class PushNotificationController {
         res.put("registered", tokenCount > 0);
         res.put("activeDeviceCount", tokenCount);
         res.put("pushConfigured", notificationPushService.isConfigured());
+        res.put("serverConfigured", firebaseConfig.isServerConfigured());
         res.put("webConfigured", firebaseConfig.isWebConfigured());
+        res.put("inAppSseEnabled", true);
+        res.put("mode", notificationPushService.isConfigured() ? "FCM_AND_IN_APP" : "IN_APP_SSE_AND_BROWSER");
         return ResponseEntity.ok(res);
     }
 
@@ -134,9 +142,12 @@ public class PushNotificationController {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("success", success);
         res.put("activeDeviceCount", deviceCount);
+        res.put("mode", notificationPushService.isConfigured() ? "FCM_AND_IN_APP" : "IN_APP_SSE_AND_BROWSER");
         res.put("message", success
-                ? "WRMS test notification \u2014 your mobile push notification is working."
-                : "Failed to deliver push notification or no active registered devices found. Check server logs.");
+                ? (notificationPushService.isConfigured()
+                    ? "WRMS test notification dispatched (In-App SSE + Push)."
+                    : "WRMS test notification delivered via live In-App SSE stream.")
+                : "Unable to deliver test notification to target user.");
 
         return ResponseEntity.ok(res);
     }

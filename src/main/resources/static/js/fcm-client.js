@@ -13,13 +13,59 @@
     currentToken: null,
     initialized: false,
 
-    isSupported() {
+    isBrowserNotificationSupported() {
+      return 'Notification' in window;
+    },
+
+    isFcmSupported() {
       return (
         'serviceWorker' in navigator &&
         'PushManager' in window &&
         'Notification' in window &&
         typeof window.firebase !== 'undefined'
       );
+    },
+
+    isSupported() {
+      return this.isBrowserNotificationSupported() || this.isFcmSupported();
+    },
+
+    isLocalBrowserEnabled() {
+      return (
+        this.isBrowserNotificationSupported() &&
+        Notification.permission === 'granted' &&
+        localStorage.getItem('wrms_browser_notif_enabled') !== 'false'
+      );
+    },
+
+    showBrowserNotificationIfAllowed(notif) {
+      if (!notif || !this.isLocalBrowserEnabled()) return false;
+      const dedupeId = notif.id != null ? String(notif.id) : (notif.title || 'msg');
+      const dedupeKey = 'wrms_notif_popped_' + dedupeId;
+      try {
+        const last = Number(localStorage.getItem(dedupeKey) || '0');
+        if (last && Date.now() - last < 10 * 60 * 1000) {
+          return false;
+        }
+        localStorage.setItem(dedupeKey, String(Date.now()));
+      } catch (_) {}
+      try {
+        const title = notif.title || 'WRMS Notification';
+        const body = notif.message || notif.body || '';
+        const n = new Notification(title, {
+          body: body,
+          icon: '/favicon.ico',
+          tag: 'wrms-notif-' + dedupeId
+        });
+        n.onclick = () => {
+          try { window.focus(); } catch (_) {}
+          try { n.close(); } catch (_) {}
+        };
+        return true;
+      } catch (e) {
+        console.warn('[WRMS NOTIF] Browser Notification API display skipped:', e.message);
+        return false;
+      }
     },
 
     getPermissionState() {
@@ -64,14 +110,14 @@
 
     async init() {
       if (this.initialized) return;
-      if (!this.isSupported()) {
-        console.info('[WRMS FCM] Web push is not supported in this browser environment.');
+      if (!this.isFcmSupported()) {
+        console.info('[WRMS NOTIF] Running in built-in In-App SSE + Browser Notification mode.');
         return;
       }
 
       const cfg = await this.fetchConfig();
       if (!cfg || !cfg.enabled || !cfg.configured) {
-        console.info('[WRMS FCM] FCM is not configured or enabled on the server.');
+        console.info('[WRMS NOTIF] Optional external FCM disabled on server; using built-in In-App SSE + Browser Notifications.');
         return;
       }
 
@@ -134,25 +180,73 @@
     },
 
     async requestPermissionAndRegister() {
-      if (!this.isSupported()) {
-        throw new Error('Web Push Notifications are not supported in your browser.');
+      const cfg = await this.fetchConfig().catch(() => null);
+      const fcmReady = !!(cfg && cfg.enabled && cfg.configured && this.isFcmSupported());
+
+      let perm = this.getPermissionState();
+      if (perm === 'unsupported') {
+        localStorage.setItem('wrms_browser_notif_enabled', 'false');
+        return {
+          mode: 'IN_APP_SSE_ONLY',
+          permission: 'unsupported',
+          browserNotifications: false,
+          fcmConfigured: fcmReady,
+          fcmRegistered: false,
+          message: 'Browser desktop notifications are unsupported here; built-in in-app real-time notifications are active.'
+        };
       }
 
-      const cfg = await this.fetchConfig();
-      if (!cfg || !cfg.enabled || !cfg.configured) {
-        throw new Error('Push notification service is not configured on the server. Please check with your administrator.');
+      if (perm === 'default') {
+        try {
+          perm = await Notification.requestPermission();
+        } catch (err) {
+          console.warn('[WRMS NOTIF] Permission prompt failed:', err);
+          perm = this.getPermissionState();
+        }
       }
 
-      if (!this.initialized) {
-        await this.init();
-      }
-
-      const perm = await Notification.requestPermission();
       if (perm !== 'granted') {
-        throw new Error('Notification permission was ' + perm + '. Please allow notifications in your browser settings.');
+        localStorage.setItem('wrms_browser_notif_enabled', 'false');
+        return {
+          mode: 'IN_APP_SSE_ONLY',
+          permission: perm,
+          browserNotifications: false,
+          fcmConfigured: fcmReady,
+          fcmRegistered: false,
+          message: 'Browser notification permission is ' + perm + '. Built-in in-app real-time notifications remain active.'
+        };
       }
 
-      return await this.retrieveAndRegisterToken(true);
+      localStorage.setItem('wrms_browser_notif_enabled', 'true');
+
+      if (fcmReady) {
+        try {
+          if (!this.initialized) {
+            await this.init();
+          }
+          const token = await this.retrieveAndRegisterToken(true);
+          return {
+            mode: 'FCM_AND_BROWSER',
+            permission: 'granted',
+            browserNotifications: true,
+            fcmConfigured: true,
+            fcmRegistered: !!token,
+            token: token,
+            message: 'Browser notifications and Web Push enabled successfully!'
+          };
+        } catch (fcmErr) {
+          console.warn('[WRMS FCM] External push token registration skipped, keeping Browser + In-App SSE active:', fcmErr.message);
+        }
+      }
+
+      return {
+        mode: 'IN_APP_SSE_AND_BROWSER',
+        permission: 'granted',
+        browserNotifications: true,
+        fcmConfigured: fcmReady,
+        fcmRegistered: false,
+        message: 'Notifications enabled (In-App Real-Time + Browser Alerts active).'
+      };
     },
 
     async retrieveAndRegisterToken(isUserInitiated = false) {
@@ -233,14 +327,17 @@
 
       this.currentToken = null;
       localStorage.removeItem('wrms_fcm_token_registered');
+      localStorage.setItem('wrms_browser_notif_enabled', 'false');
     },
 
     async getStatus() {
       const supported = this.isSupported();
       const permission = this.getPermissionState();
-      let registered = false;
+      const localEnabled = this.isLocalBrowserEnabled();
+      let registered = localEnabled;
       let activeDeviceCount = 0;
       let pushConfigured = false;
+      let mode = localEnabled ? 'IN_APP_SSE_AND_BROWSER' : 'IN_APP_SSE_ONLY';
 
       const authToken = sessionStorage.getItem('wrmsToken');
       if (authToken) {
@@ -250,9 +347,12 @@
           });
           if (res.ok) {
             const data = await res.json();
-            registered = data.registered || false;
+            registered = localEnabled || data.registered || false;
             activeDeviceCount = data.activeDeviceCount || 0;
             pushConfigured = data.pushConfigured || false;
+            if (pushConfigured && data.registered) {
+              mode = 'FCM_AND_IN_APP';
+            }
           }
         } catch (ignored) {}
       }
@@ -261,8 +361,11 @@
         supported,
         permission,
         registered,
+        localEnabled,
         activeDeviceCount,
-        pushConfigured
+        pushConfigured,
+        inAppSseEnabled: true,
+        mode
       };
     },
 

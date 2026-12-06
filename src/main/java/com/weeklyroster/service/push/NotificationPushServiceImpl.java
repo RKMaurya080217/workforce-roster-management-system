@@ -46,6 +46,9 @@ public class NotificationPushServiceImpl implements NotificationPushService {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
+    @Autowired(required = false)
+    private com.weeklyroster.service.NotificationService notificationService;
+
     // In-memory cache for duplicate suppression (15 minutes window)
     private final Map<String, Instant> dispatchCache = new ConcurrentHashMap<>();
 
@@ -262,7 +265,7 @@ public class NotificationPushServiceImpl implements NotificationPushService {
     public boolean sendAdminTestNotification(User adminUser, Long targetEmployeeId) {
         if (adminUser == null) return false;
         String title = "WRMS Test Notification";
-        String body = "WRMS test notification — your mobile push notification is working.";
+        String body = "WRMS test notification \u2014 live notifications are working.";
         Map<String, String> data = Map.of(
                 "type", "ADMIN_TEST",
                 "timestamp", String.valueOf(System.currentTimeMillis()),
@@ -271,20 +274,50 @@ public class NotificationPushServiceImpl implements NotificationPushService {
 
         List<DeviceToken> tokens = new ArrayList<>();
         String targetDesc = adminUser.getUsername();
+        User targetUser = adminUser;
+        Employee targetEmployee = null;
         if (targetEmployeeId != null && employeeRepository != null) {
             Employee emp = employeeRepository.findById(targetEmployeeId).orElse(null);
             if (emp != null) {
+                targetEmployee = emp;
                 targetDesc = emp.getEmployeeCode() + " (" + emp.getFirstName() + " " + emp.getLastName() + ")";
+                if (emp.getUser() != null) {
+                    targetUser = emp.getUser();
+                } else if (userRepository != null) {
+                    targetUser = userRepository.findAll().stream()
+                            .filter(u -> u.getEmployee() != null && emp.getId().equals(u.getEmployee().getId()))
+                            .findFirst()
+                            .orElse(adminUser);
+                }
                 tokens.addAll(deviceTokenRepository.findByEmployeeAndActiveTrue(emp));
                 if (tokens.isEmpty()) {
                     tokens.addAll(deviceTokenRepository.findByEmployeeIdAndActiveTrue(emp.getId()));
                 }
-                if (tokens.isEmpty() && emp.getUser() != null) {
-                    tokens.addAll(deviceTokenRepository.findByUserAndActiveTrue(emp.getUser()));
+                if (tokens.isEmpty() && targetUser != null) {
+                    tokens.addAll(deviceTokenRepository.findByUserAndActiveTrue(targetUser));
                 }
             }
         } else {
             tokens.addAll(deviceTokenRepository.findByUserAndActiveTrue(adminUser));
+        }
+
+        // Dispatch real-time in-app + SSE notification so local/cloud clients without FCM receive it live
+        boolean inAppDelivered = false;
+        if (notificationService != null && targetUser != null && targetUser.getUsername() != null) {
+            try {
+                com.weeklyroster.entity.Notification created = notificationService.createNotification(
+                        targetUser.getUsername(),
+                        targetEmployee != null ? targetEmployee.getId() : null,
+                        title,
+                        body,
+                        com.weeklyroster.entity.NotificationType.ADMIN_ALERT,
+                        "notifications",
+                        null
+                );
+                inAppDelivered = created != null;
+            } catch (Exception ex) {
+                log.warn("[WRMS NOTIFICATIONS] In-app test notification delivery warning for {}: {}", targetDesc, ex.getMessage());
+            }
         }
 
         // Deduplicate tokens
@@ -295,13 +328,13 @@ public class NotificationPushServiceImpl implements NotificationPushService {
         tokens = new ArrayList<>(uniqueTokenMap.values());
 
         if (!firebaseConfig.isServerConfigured()) {
-            log.info("[WRMS PUSH - SIMULATED/LOG] Admin test notification sent to {}: '{}'", targetDesc, body);
+            log.info("[WRMS PUSH] Optional external FCM disabled; live in-app/SSE notification dispatched to {} (inAppDelivered={})", targetDesc, inAppDelivered);
             return true;
         }
 
         if (tokens.isEmpty()) {
-            log.warn("[WRMS PUSH] Admin test failed: no registered device tokens found for target {}", targetDesc);
-            return false;
+            log.info("[WRMS PUSH] No external FCM tokens registered for {}; inAppDelivered={}", targetDesc, inAppDelivered);
+            return inAppDelivered;
         }
 
         boolean anySuccess = false;
@@ -313,7 +346,7 @@ public class NotificationPushServiceImpl implements NotificationPushService {
                 deviceTokenRepository.save(dt);
             }
         }
-        return anySuccess;
+        return anySuccess || inAppDelivered;
     }
 
     @Override

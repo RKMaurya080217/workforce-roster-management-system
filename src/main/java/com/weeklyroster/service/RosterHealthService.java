@@ -642,6 +642,36 @@ public class RosterHealthService {
         long compliantOffs = offItems.stream().filter(RosterHealthReport.OffEmployeeItem::compliant).count();
         double offDistributionPercentage = offItems.isEmpty() ? 100.0 : Math.round((compliantOffs * 100.0 / offItems.size()) * 10.0) / 10.0;
 
+        // Missing assignments or invalid shift timings check prior to publication
+        if (assignments.isEmpty()) {
+            coverageOk = false;
+            conflicts.add(new ConflictItem(
+                    cycle.getStartDate(), null, "Roster Cycle", null,
+                    "MISSING_ASSIGNMENTS", "0 assignments", ">= 1 assignment",
+                    "No roster assignments exist for cycle " + cycle.getStartDate() + " to " + cycle.getEndDate(),
+                    "CRITICAL", "Generate or build roster assignments before publishing", false
+            ));
+        } else {
+            for (RosterAssignment a : assignments) {
+                if (!a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF) {
+                    if (a.resolveEffectiveStartTime() == null || a.resolveEffectiveEndTime() == null) {
+                        coverageOk = false;
+                        conflicts.add(new ConflictItem(
+                                a.getRosterDate(),
+                                a.getEmployee() != null ? a.getEmployee().getId() : null,
+                                a.getEmployee() != null ? a.getEmployee().getFirstName() + " " + a.getEmployee().getLastName() : "Employee",
+                                a.getShift().getShiftType(),
+                                "INVALID_SHIFT_TIMING",
+                                "Missing timing",
+                                "Valid start & end times",
+                                "Shift " + a.getShift().getShiftType() + " on " + a.getRosterDate() + " is missing configured start/end timings.",
+                                "CRITICAL", "Configure shift start and end timings in Shift Settings", false
+                        ));
+                    }
+                }
+            }
+        }
+
         // Hard Constraints Evaluation
         int criticalCount = (int) conflicts.stream().filter(c -> "CRITICAL".equalsIgnoreCase(c.severity())).count();
         int highCount = (int) conflicts.stream().filter(c -> "HIGH".equalsIgnoreCase(c.severity())).count();

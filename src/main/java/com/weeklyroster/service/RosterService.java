@@ -2735,8 +2735,8 @@ public class RosterService {
 				assignment.setEmployee(emp);
 				assignment.setRosterDate(d);
 				assignment.setOnLeave(onLeave);
-				assignment.setWeeklyOff(isOff);
-				assignment.setShift(isOff ? (shifts.get(ShiftType.OFF) != null ? shifts.get(ShiftType.OFF) : null) : shifts.get(req.shiftType()));
+				assignment.setWeeklyOff(isOff && !onLeave);
+				assignment.setShift((isOff || onLeave) ? (shifts.get(ShiftType.OFF) != null ? shifts.get(ShiftType.OFF) : null) : shifts.get(req.shiftType()));
 				assignment.setManualAssignment(true);
 				assignment.setOverridden(true);
 				assignment.setAssignmentSource("MANUAL");
@@ -3801,8 +3801,10 @@ public class RosterService {
 		Shift shift2 = a2.getShift();
 		boolean off1 = a1.isWeeklyOff();
 		boolean off2 = a2.isWeeklyOff();
-		boolean leave1 = a1.isOnLeave();
-		boolean leave2 = a2.isOnLeave();
+		boolean leave1 = a1.isOnLeave()
+				|| (a1.getEmployee() != null && isApprovedLeave(a1.getEmployee().getId(), a1.getRosterDate()));
+		boolean leave2 = a2.isOnLeave()
+				|| (a2.getEmployee() != null && isApprovedLeave(a2.getEmployee().getId(), a2.getRosterDate()));
 
 		if (leave1 || leave2) {
 			throw new BusinessException("Shift swap rejected: Cannot swap an approved leave assignment");
@@ -9603,7 +9605,9 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 					+ assignment.getCycle().getEndDate() + " is locked and cannot be modified. Changes require an authorized unlock action.");
 		}
 
-		if (!weeklyOff && assignment.isOnLeave()) {
+		boolean liveApprovedLeave = assignment.getEmployee() != null
+				&& isApprovedLeave(assignment.getEmployee().getId(), assignment.getRosterDate());
+		if (!weeklyOff && (assignment.isOnLeave() || liveApprovedLeave)) {
 			throw new BusinessException("Cannot assign working shift: Employee " + (assignment.getEmployee() != null ? assignment.getEmployee().getFirstName() : "employee") + " is on approved Leave on " + assignment.getRosterDate());
 		}
 
@@ -9656,10 +9660,15 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 						"Override would leave " + previous + " shift empty on " + assignment.getRosterDate());
 			}
 		}
-		assignment.setShift(shift);
 		assignment.setWeeklyOff(weeklyOff);
 		assignment.setOnLeave(false);
+		if (assignment.getPreviousShiftType() == null && previous != null) {
+			assignment.setPreviousShiftType(previous);
+		}
+		assignment.setShift(shift);
 		assignment.setOverridden(true);
+		assignment.setOverrideReason(reason);
+		assignment.setOverrideCreatedAt(LocalDateTime.now());
 		assignment.setAssignmentReason("Admin Override" + (reason != null ? ": " + reason : ""));
 
 		RosterOverride override = new RosterOverride();

@@ -288,6 +288,7 @@ const dom = {
     adminPreferences: document.getElementById("viewAdminPreferences"),
     adminHandovers: document.getElementById("viewAdminHandovers"),
     adminWorkload: document.getElementById("viewAdminWorkload"),
+    employeeReports: document.getElementById("viewEmployeeReports"),
     exportCenter: document.getElementById("viewExportCenter"),
     rosterVersions: document.getElementById("viewRosterVersions"),
     adminHolidays: document.getElementById("viewAdminHolidays"),
@@ -381,6 +382,7 @@ const ADMIN_PRIMARY_NAV = [
     label: "Reports & Export",
     icon: WRMS_ICONS.exports,
     children: [
+      { id: "employeeReports", route: "employee-reports", label: "Employee Reports & Analytics", icon: WRMS_ICONS.analytics },
       { id: "exportCenter", route: "export-center", label: "Export Center", icon: WRMS_ICONS.exports },
       { id: "adminWorkReport", route: "work-report", label: "Work-Day Report", icon: WRMS_ICONS.workload },
       { id: "adminWeeklyWorkSummary", route: "weekly-work-summary", label: "Weekly Work Summary", icon: WRMS_ICONS.workload },
@@ -409,6 +411,7 @@ const ADMIN_MORE_NAV = [
   { id: "rosterVersions", route: "roster-versions", label: "Roster Versions", icon: WRMS_ICONS.versions },
   { id: "history", route: "roster-history", label: "Roster History", icon: WRMS_ICONS.history },
   { id: "adminHandovers", route: "shift-handovers", label: "Shift Handovers", icon: WRMS_ICONS.handovers },
+  { id: "employeeReports", route: "employee-reports", label: "Employee Reports & Analytics", icon: WRMS_ICONS.analytics },
   { id: "exportCenter", route: "export-center", label: "Export Center", icon: WRMS_ICONS.exports },
   { id: "adminWorkReport", route: "work-report", label: "Work-Day Report", icon: WRMS_ICONS.workload },
   { id: "adminWeeklyWorkSummary", route: "weekly-work-summary", label: "Weekly Work Summary", icon: WRMS_ICONS.workload },
@@ -859,27 +862,27 @@ function setupFcmPushFlyoutControls() {
   if (toggleBtn) {
     toggleBtn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      if (!window.WrmsFcm || !window.WrmsFcm.isSupported()) {
-        toast("Web Push Notifications are not supported in your browser or require HTTPS.", "warning");
+      if (!window.WrmsFcm) {
+        toast("In-app real-time notifications are active.", "info");
         return;
       }
       const perm = window.WrmsFcm.getPermissionState();
       if (perm === "denied") {
-        toast("Push notifications are blocked in your browser settings. Please allow notifications for this site.", "warning");
+        toast("Browser popups are blocked in browser settings; built-in in-app real-time notifications remain active.", "info");
         return;
       }
       toggleBtn.disabled = true;
       try {
-        const isRegistered = localStorage.getItem("wrms_fcm_token_registered") === "true";
-        if (isRegistered) {
+        const isActive = window.WrmsFcm.isLocalBrowserEnabled() || localStorage.getItem("wrms_fcm_token_registered") === "true";
+        if (isActive) {
           await window.WrmsFcm.unregister();
-          toast("Web push notifications disabled for this device", "info");
+          toast("Browser alerts paused (in-app real-time notifications remain active).", "info");
         } else {
-          await window.WrmsFcm.requestPermissionAndRegister();
-          toast("Web push notifications enabled successfully!", "success");
+          const result = await window.WrmsFcm.requestPermissionAndRegister();
+          toast(result?.message || "Notifications enabled (In-App + Browser).", result?.permission === "granted" ? "success" : "info");
         }
       } catch (err) {
-        toast(err.message || "Could not update push notification settings", "error");
+        toast(err.message || "Could not update notification settings", "warning");
       } finally {
         toggleBtn.disabled = false;
         refreshPushStatusFlyout();
@@ -1123,12 +1126,12 @@ function checkAndShowMobilePushPrompt() {
       btn.textContent = "Enabling...";
     }
     try {
-      await window.WrmsFcm.requestPermissionAndRegister();
-      toast("Web push notifications enabled successfully for this device!", "success");
+      const result = await window.WrmsFcm.requestPermissionAndRegister();
+      toast(result?.message || "Notifications enabled for this device!", result?.permission === "granted" ? "success" : "info");
       refreshPushStatusFlyout();
       refreshProfilePushStatus();
     } catch (err) {
-      toast(err.message || "Failed to enable notifications.", "error");
+      toast(err.message || "Failed to enable notifications.", "warning");
     } finally {
       removePrompt();
     }
@@ -1146,22 +1149,23 @@ async function refreshPushStatusFlyout() {
 
   if (!label) return;
 
-  if (!window.WrmsFcm || !window.WrmsFcm.isSupported()) {
-    label.textContent = "Web Push: Unsupported";
+  if (!window.WrmsFcm || !window.WrmsFcm.isBrowserNotificationSupported()) {
+    label.textContent = "Notifications: In-App Active";
     return;
   }
 
   const perm = window.WrmsFcm.getPermissionState();
   if (perm === "denied") {
-    label.textContent = "Web Push: Blocked";
+    label.textContent = "In-App Active (Browser Blocked)";
     return;
   }
 
-  const isRegistered = localStorage.getItem("wrms_fcm_token_registered") === "true";
-  if (isRegistered && perm === "granted") {
-    label.textContent = "Web Push: Active";
+  const isLocalActive = window.WrmsFcm.isLocalBrowserEnabled();
+  const isFcmRegistered = localStorage.getItem("wrms_fcm_token_registered") === "true";
+  if (isLocalActive || (isFcmRegistered && perm === "granted")) {
+    label.textContent = isFcmRegistered ? "Notifications: In-App + Push Active" : "Notifications: In-App + Browser Active";
   } else {
-    label.textContent = "Web Push: Off (Click to enable)";
+    label.textContent = "Notifications: Click to Enable Browser Alerts";
   }
 }
 
@@ -1171,16 +1175,16 @@ function bindProfilePushControls() {
 
   if (enableBtn) {
     enableBtn.addEventListener("click", async () => {
-      if (!window.WrmsFcm || !window.WrmsFcm.isSupported()) {
-        toast("Web Push Notifications are not supported in your browser or require HTTPS.", "warning");
+      if (!window.WrmsFcm) {
+        toast("In-app real-time notifications are active.", "info");
         return;
       }
       enableBtn.disabled = true;
       try {
-        await window.WrmsFcm.requestPermissionAndRegister();
-        toast("Web Push notifications enabled successfully for this device!", "success");
+        const result = await window.WrmsFcm.requestPermissionAndRegister();
+        toast(result?.message || "Notifications enabled for this device!", result?.permission === "granted" ? "success" : "info");
       } catch (err) {
-        toast(err.message || "Failed to enable Web Push notifications.", "error");
+        toast(err.message || "Failed to enable notifications.", "warning");
       } finally {
         enableBtn.disabled = false;
         refreshProfilePushStatus();
@@ -1194,9 +1198,9 @@ function bindProfilePushControls() {
       disableBtn.disabled = true;
       try {
         await window.WrmsFcm.unregister();
-        toast("Web Push notifications disabled for this device.", "info");
+        toast("Browser alerts paused (in-app notifications remain active).", "info");
       } catch (err) {
-        toast(err.message || "Failed to disable Web Push notifications.", "error");
+        toast(err.message || "Failed to update notification settings.", "warning");
       } finally {
         disableBtn.disabled = false;
         refreshProfilePushStatus();
@@ -1215,9 +1219,9 @@ async function refreshProfilePushStatus() {
   const deviceCountEl = document.getElementById("profilePushDeviceCount");
   if (!badge) return;
 
-  if (!window.WrmsFcm || !window.WrmsFcm.isSupported()) {
-    badge.className = "badge inactive";
-    badge.textContent = "Unsupported";
+  if (!window.WrmsFcm || !window.WrmsFcm.isBrowserNotificationSupported()) {
+    badge.className = "badge active";
+    badge.textContent = "In-App Only";
     if (enableBtn) enableBtn.classList.add("hidden");
     if (disableBtn) disableBtn.classList.add("hidden");
     return;
@@ -1225,11 +1229,11 @@ async function refreshProfilePushStatus() {
 
   const perm = window.WrmsFcm.getPermissionState();
   if (perm === "denied") {
-    badge.className = "badge inactive";
-    badge.textContent = "Blocked";
+    badge.className = "badge general";
+    badge.textContent = "In-App Active (Browser Blocked)";
     if (enableBtn) {
       enableBtn.classList.remove("hidden");
-      enableBtn.textContent = "Permission Blocked";
+      enableBtn.textContent = "Browser Permission Blocked";
       enableBtn.disabled = true;
     }
     if (disableBtn) disableBtn.classList.add("hidden");
@@ -1241,8 +1245,9 @@ async function refreshProfilePushStatus() {
     statusData = await window.WrmsFcm.getStatus();
   } catch (_) {}
 
+  const isLocalEnabled = window.WrmsFcm.isLocalBrowserEnabled();
   const isLocalRegistered = localStorage.getItem("wrms_fcm_token_registered") === "true";
-  const isActive = (perm === "granted") && (isLocalRegistered || (statusData && statusData.registered));
+  const isActive = (perm === "granted") && (isLocalEnabled || isLocalRegistered || (statusData && statusData.registered));
 
   if (isActive) {
     badge.className = "badge active";
@@ -1254,17 +1259,18 @@ async function refreshProfilePushStatus() {
     }
   } else {
     badge.className = "badge general";
-    badge.textContent = "Off";
+    badge.textContent = "In-App Active";
     if (enableBtn) {
       enableBtn.classList.remove("hidden");
-      enableBtn.textContent = "Enable Web Push";
+      enableBtn.textContent = "Enable Browser Alerts";
       enableBtn.disabled = false;
     }
     if (disableBtn) disableBtn.classList.add("hidden");
   }
 
   if (deviceCountEl && statusData && typeof statusData.activeDeviceCount === "number") {
-    deviceCountEl.innerHTML = `Active Registered Devices: <strong>${statusData.activeDeviceCount}</strong>`;
+    const modeLabel = statusData.pushConfigured ? "FCM Push + In-App SSE" : "Built-in In-App SSE + Browser";
+    deviceCountEl.innerHTML = `Mode: <strong>${modeLabel}</strong> • Registered Push Devices: <strong>${statusData.activeDeviceCount}</strong>`;
   }
 }
 
@@ -2121,6 +2127,11 @@ function parseRouteTarget(target) {
       "admin/skills": "dashboard",
       "admin/skill-matrix": "dashboard",
       
+      "employeeReports": "employeeReports",
+      "employee-reports": "employeeReports",
+      "employee_reports": "employeeReports",
+      "admin/employee-reports": "employeeReports",
+
       "exportCenter": "exportCenter",
       "export-center": "exportCenter",
       "export_center": "exportCenter",
@@ -2191,6 +2202,7 @@ function parseRouteTarget(target) {
       adminPreferences: "#/approvals",
       adminHandovers: "#/shift-handovers",
       adminWorkload: "#/workload-analytics",
+      employeeReports: "#/employee-reports",
       exportCenter: "#/export-center",
       rosterVersions: "#/roster-versions",
       health: "#/roster-health",
@@ -2515,6 +2527,9 @@ async function loadActiveView() {
       break;
     case "adminWorkload":
       if (typeof renderAdminWorkloadView === "function") await renderAdminWorkloadView();
+      break;
+    case "employeeReports":
+      if (typeof renderEmployeeReportsView === "function") await renderEmployeeReportsView();
       break;
     case "exportCenter":
       if (typeof renderExportCenterView === "function") await renderExportCenterView();
@@ -3720,6 +3735,9 @@ async function renderRosterView() {
           </div>
 
           <div class="filter-group" style="flex-wrap:wrap; gap:8px;">
+            <button class="btn btn-secondary btn-sm" id="rosterPreviewBtn" title="Visual Preview of Roster Schedule Before Publish or Export" style="border-color:#2563eb; color:#1d4ed8; font-weight:600;">
+              👁️ Preview Roster
+            </button>
             <button class="btn btn-secondary btn-sm" id="rosterHealthBtn" title="Inspect Roster Conflicts & Health">
               🩺 Roster Health
             </button>
@@ -3868,7 +3886,12 @@ async function renderRosterView() {
       }
     });
 
-        const healthHeaderBtn = document.getElementById("rosterHealthHeaderBadgeBtn");
+    const previewRosterBtn = document.getElementById("rosterPreviewBtn");
+    if (previewRosterBtn) {
+      previewRosterBtn.addEventListener("click", () => openRosterPreviewModal(currentCycle.id));
+    }
+
+    const healthHeaderBtn = document.getElementById("rosterHealthHeaderBadgeBtn");
     if (healthHeaderBtn) {
       healthHeaderBtn.addEventListener("click", () => {
         openRosterHealthModal(currentCycle.id);
@@ -11147,9 +11170,374 @@ function previewCandidateRoster(candidateId) {
   }
 
   if (previewSection) {
+    let actionsHost = previewSection.querySelector(".candidate-visual-preview-bar");
+    if (!actionsHost) {
+      actionsHost = document.createElement("div");
+      actionsHost.className = "candidate-visual-preview-bar";
+      actionsHost.style.cssText = "display:flex; justify-content:flex-end; gap:8px; margin-bottom:8px;";
+      previewSection.insertBefore(actionsHost, wrapper);
+    }
+    actionsHost.innerHTML = `<button type="button" class="btn btn-xs btn-primary" onclick="openCandidateVisualPreviewModal('${String(candidateId).replace(/'/g, "\\'")}')">👁️ Full Formatted Visual Preview</button>`;
     previewSection.classList.remove("hidden");
     previewSection.scrollIntoView({ behavior: "smooth" });
   }
+}
+
+function revokeActiveRosterPreviewUrl() {
+  if (window._wrmsActiveRosterPreviewUrl) {
+    try { window.URL.revokeObjectURL(window._wrmsActiveRosterPreviewUrl); } catch (_) {}
+    window._wrmsActiveRosterPreviewUrl = null;
+  }
+}
+
+function ensureRosterPreviewModal() {
+  let modal = document.getElementById("rosterPreviewModal");
+  if (modal) return modal;
+  modal = document.createElement("div");
+  modal.id = "rosterPreviewModal";
+  modal.className = "modal-backdrop hidden";
+  modal.innerHTML = `
+    <div class="modal-box roster-preview-modal-box">
+      <div class="modal-header no-print">
+        <div>
+          <h3 id="rosterPreviewModalTitle" style="margin:0;">Roster Visual Preview</h3>
+          <small id="rosterPreviewModalSubtitle" class="text-muted"></small>
+        </div>
+        <button type="button" class="modal-close" id="rosterPreviewCloseBtn" aria-label="Close Roster Preview">&times;</button>
+      </div>
+      <div id="rosterPreviewToolbar" class="export-preview-toolbar no-print"></div>
+      <div id="rosterPreviewModalBody" class="modal-body roster-preview-body"></div>
+      <div class="modal-footer no-print" id="rosterPreviewModalFooter" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;"></div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  modal.querySelector("#rosterPreviewCloseBtn").addEventListener("click", closeRosterPreviewModal);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeRosterPreviewModal();
+  });
+  window.addEventListener("beforeunload", revokeActiveRosterPreviewUrl);
+  return modal;
+}
+
+function closeRosterPreviewModal() {
+  revokeActiveRosterPreviewUrl();
+  const modal = document.getElementById("rosterPreviewModal");
+  if (!modal) return;
+  const body = document.getElementById("rosterPreviewModalBody");
+  if (body) body.innerHTML = "";
+  modal.classList.add("hidden");
+  modal.style.display = "none";
+}
+
+function openCandidateVisualPreviewModal(candidateId) {
+  if (!state.candidateRosters) return;
+  const c = state.candidateRosters.find(x => x.candidateId === candidateId);
+  if (!c || !c.roster) return;
+  renderRosterVisualPreviewFromData(c.roster, {
+    candidateLabel: c.label,
+    isCandidatePreview: true,
+    onSelectCandidate: () => {
+      closeRosterPreviewModal();
+      handleSelectCandidate(candidateId, state.candidateStartDate || "");
+    }
+  });
+}
+
+async function openRosterPreviewModal(cycleId) {
+  if (!cycleId) return;
+  const modal = ensureRosterPreviewModal();
+  const titleEl = document.getElementById("rosterPreviewModalTitle");
+  const subEl = document.getElementById("rosterPreviewModalSubtitle");
+  const toolbarEl = document.getElementById("rosterPreviewToolbar");
+  const bodyEl = document.getElementById("rosterPreviewModalBody");
+  const footerEl = document.getElementById("rosterPreviewModalFooter");
+
+  revokeActiveRosterPreviewUrl();
+  titleEl.textContent = `Roster Preview — Cycle #${cycleId}`;
+  subEl.textContent = "Fetching latest live schedule & shift timings (read-only preview)...";
+  toolbarEl.innerHTML = "";
+  footerEl.innerHTML = "";
+  bodyEl.innerHTML = `<div class="empty-state-box"><div class="spinner"></div><p>Loading live roster preview...</p></div>`;
+  modal.classList.remove("hidden");
+  modal.style.display = "flex";
+
+  try {
+    if (typeof loadShiftDefinitions === "function") {
+      await loadShiftDefinitions();
+    }
+    const cycle = await apiRequest(`/api/rosters/cycle/${cycleId}`);
+    if (!cycle) throw new Error("Unable to load roster cycle details.");
+    renderRosterVisualPreviewFromData(cycle, { isCandidatePreview: false });
+  } catch (err) {
+    subEl.textContent = "Preview error";
+    bodyEl.innerHTML = `<div class="empty-state-box"><p style="color:#dc2626;font-weight:600;">${escapeHTML(err.message || "Failed to load roster preview")}</p></div>`;
+    footerEl.innerHTML = `<button type="button" class="btn btn-outline btn-sm" onclick="closeRosterPreviewModal()">Close</button>`;
+  }
+}
+
+function renderRosterVisualPreviewFromData(cycle, opts = {}) {
+  const modal = ensureRosterPreviewModal();
+  const titleEl = document.getElementById("rosterPreviewModalTitle");
+  const subEl = document.getElementById("rosterPreviewModalSubtitle");
+  const toolbarEl = document.getElementById("rosterPreviewToolbar");
+  const bodyEl = document.getElementById("rosterPreviewModalBody");
+  const footerEl = document.getElementById("rosterPreviewModalFooter");
+
+  const assignments = Array.isArray(cycle.assignments) ? cycle.assignments : [];
+  const status = String(cycle.status || "DRAFT").toUpperCase();
+  const isPublished = status === "PUBLISHED" || status === "ACTIVE" || status === "LOCKED" || status === "FINAL";
+  const dates = [...new Set(assignments.map(a => a.rosterDate))].sort();
+  const workingDays = cycle.workingDays || (dates.length > 0 ? dates.length - 1 : 6);
+
+  const calcShiftMinutes = (a) => {
+    if (!a || a.onLeave || a.weeklyOff || !a.shift || a.shift.shiftType === "OFF" || a.shift.shiftType === "HOLIDAY") return 0;
+    const st = String(a.shift.shiftType || "").toUpperCase();
+    const def = (state.shifts || []).find(x => String(x.shiftType || "").toUpperCase() === st);
+    const sRaw = a.shift.startTime || (def && def.startTime) || null;
+    const eRaw = a.shift.endTime || (def && def.endTime) || null;
+    const toMins = (t) => {
+      if (!t || typeof t !== "string") return null;
+      const parts = t.split(":");
+      if (parts.length < 2) return null;
+      return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    };
+    const sm = toMins(sRaw);
+    const em = toMins(eRaw);
+    if (sm == null || em == null) return 0;
+    const ovn = !!(a.shift.overnight || (def && def.overnight) || em <= sm);
+    return ovn ? (em + 1440 - sm) : (em - sm);
+  };
+  const fmtHrs = (mins) => {
+    if (!mins || mins <= 0) return "0h";
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  };
+
+  let cycleScheduledMins = 0;
+  const empMap = new Map();
+  assignments.forEach(a => {
+    const empKey = a.employeeId || a.employeeCode || a.employeeName;
+    if (!empMap.has(empKey)) {
+      empMap.set(empKey, {
+        name: a.employeeName || "Employee",
+        code: a.employeeCode || "",
+        gender: a.employeeGender || "",
+        byDate: new Map(),
+        workedDays: 0,
+        scheduledMins: 0,
+        leaveDays: 0,
+        offDays: 0
+      });
+    }
+    const rec = empMap.get(empKey);
+    rec.byDate.set(a.rosterDate, a);
+    if (a.onLeave) rec.leaveDays++;
+    else if (a.weeklyOff || (a.shift && a.shift.shiftType === "OFF")) rec.offDays++;
+    else if (a.shift && a.shift.shiftType !== "HOLIDAY") {
+      rec.workedDays++;
+      const m = calcShiftMinutes(a);
+      rec.scheduledMins += m;
+      cycleScheduledMins += m;
+    }
+  });
+  const employees = Array.from(empMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+
+  titleEl.textContent = opts.isCandidatePreview
+    ? `Preview: ${opts.candidateLabel || "Candidate Roster"}`
+    : `Roster Visual Preview — Cycle #${cycle.id}`;
+  subEl.textContent = `${cycle.startDate || (dates[0] || "-")} to ${cycle.endDate || (dates[dates.length - 1] || "-")} • Status: ${status} • ${employees.length} Staff • ${workingDays} Working Days/Week • Total Scheduled: ${fmtHrs(cycleScheduledMins)}`;
+
+  const renderScheduleHtml = () => {
+    const valReport = cycle.validationReport || {};
+    const covReport = cycle.coverageReport || {};
+    const warnings = [];
+    if (valReport.criticalConflicts > 0 && Array.isArray(valReport.conflicts)) {
+      valReport.conflicts.slice(0, 6).forEach(cf => warnings.push(`[${cf.severity || "CRITICAL"}] ${cf.message || cf.conflictType}`));
+    }
+    if (Array.isArray(valReport.warnings)) {
+      valReport.warnings.slice(0, 4).forEach(w => warnings.push(w));
+    }
+    if (covReport.understaffed || covReport.shortageSummary) {
+      warnings.push(covReport.shortageSummary || "Staffing coverage shortage detected in this roster cycle.");
+    }
+
+    const dayLabel = (iso) => {
+      if (!iso) return { d: "-", dow: "" };
+      const dt = new Date(iso + "T00:00:00");
+      const dow = isNaN(dt.getTime()) ? "" : dt.toLocaleDateString("en-US", { weekday: "short" });
+      return { d: formatDate ? formatDate(iso) : iso, dow };
+    };
+
+    const shiftCellHtml = (a) => {
+      if (!a) return `<span class="rp-pill rp-none">-</span>`;
+      if (a.onLeave) return `<span class="rp-pill rp-leave">LEAVE</span><div class="rp-sub">Approved</div>`;
+      if (a.weeklyOff || (a.shift && a.shift.shiftType === "OFF")) return `<span class="rp-pill rp-off">WEEKLY OFF</span>`;
+      const st = a.shift ? String(a.shift.shiftType || "").toUpperCase() : "UNASSIGNED";
+      if (st === "HOLIDAY") return `<span class="rp-pill rp-holiday">HOLIDAY</span>`;
+      const timing = typeof getShiftTimingDisplay === "function" ? getShiftTimingDisplay(st) : "";
+      const clsMap = { MORNING: "rp-morning", GENERAL: "rp-general", EVENING: "rp-evening", NIGHT: "rp-night" };
+      const cls = clsMap[st] || "rp-general";
+      return `<span class="rp-pill ${cls}">${escapeHTML(st)}</span>${timing ? `<div class="rp-sub">${escapeHTML(timing)}</div>` : ""}`;
+    };
+
+    return `
+      <div class="roster-preview-printable" id="rosterPreviewPrintable">
+        <div class="rp-banner-card">
+          <div>
+            <div style="font-size:1.08rem; font-weight:700; color:#0f172a;">
+              Workforce Roster Schedule — ${escapeHTML(cycle.startDate || (dates[0] || "-"))} to ${escapeHTML(cycle.endDate || (dates[dates.length - 1] || "-"))}
+            </div>
+            <div style="font-size:0.82rem; color:#475569; margin-top:2px;">
+              Cycle #${cycle.id || "Draft"} • Target Workdays: <strong>${workingDays}</strong> • Staff Scheduled: <strong>${employees.length}</strong> • Scheduled Hours: <strong>${fmtHrs(cycleScheduledMins)}</strong> • Status: <span class="badge badge-${status.toLowerCase()}">${escapeHTML(status)}</span>
+            </div>
+          </div>
+          <div class="rp-legend-row">
+            <span class="rp-pill rp-morning">MORNING (${escapeHTML(typeof getShiftTimingDisplay === "function" ? getShiftTimingDisplay("MORNING") : "06:00-15:00")})</span>
+            <span class="rp-pill rp-general">GENERAL (${escapeHTML(typeof getShiftTimingDisplay === "function" ? getShiftTimingDisplay("GENERAL") : "09:00-18:00")})</span>
+            <span class="rp-pill rp-evening">EVENING (${escapeHTML(typeof getShiftTimingDisplay === "function" ? getShiftTimingDisplay("EVENING") : "14:00-23:00")})</span>
+            <span class="rp-pill rp-night">NIGHT (${escapeHTML(typeof getShiftTimingDisplay === "function" ? getShiftTimingDisplay("NIGHT") : "22:00-06:00")})</span>
+            <span class="rp-pill rp-off">WEEKLY OFF</span>
+            <span class="rp-pill rp-leave">APPROVED LEAVE</span>
+          </div>
+        </div>
+
+        ${warnings.length > 0 ? `
+          <div class="rp-warning-box">
+            <strong>⚠️ Validation &amp; Coverage Notices Before Publish:</strong>
+            <ul>${warnings.map(w => `<li>${escapeHTML(w)}</li>`).join("")}</ul>
+          </div>
+        ` : `<div class="rp-ok-box">✅ Roster schedule validated with zero critical staffing or leave conflicts.</div>`}
+
+        <div class="export-preview-table-wrap">
+          <table class="data-table roster-preview-table">
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th style="text-align:center;">Worked</th>
+                ${dates.map(d => {
+                  const info = dayLabel(d);
+                  return `<th style="text-align:center;"><div>${escapeHTML(info.dow)}</div><small class="text-muted">${escapeHTML(info.d)}</small></th>`;
+                }).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${employees.length === 0
+                ? `<tr><td colspan="${dates.length + 2}" class="text-center text-muted" style="padding:20px;">No roster assignments found for this cycle.</td></tr>`
+                : employees.map(emp => `
+                  <tr>
+                    <td>
+                      <div style="font-weight:700; color:#0f172a;">${escapeHTML(emp.name)}</div>
+                      <small class="text-muted">${escapeHTML(emp.code)}${emp.gender ? " • " + escapeHTML(emp.gender) : ""}</small>
+                    </td>
+                    <td style="text-align:center; font-weight:700;">
+                      ${emp.workedDays}d (${fmtHrs(emp.scheduledMins)})
+                      ${emp.leaveDays > 0 ? `<div class="rp-sub">${emp.leaveDays}L / ${emp.offDays}O</div>` : `<div class="rp-sub">${emp.offDays} OFF</div>`}
+                    </td>
+                    ${dates.map(d => `<td style="text-align:center;">${shiftCellHtml(emp.byDate.get(d))}</td>`).join("")}
+                  </tr>
+                `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  };
+
+  toolbarEl.innerHTML = `
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <button type="button" class="btn btn-xs btn-primary" id="rpTabScheduleBtn">📋 Schedule Layout Preview</button>
+      ${cycle.id && !opts.isCandidatePreview ? `<button type="button" class="btn btn-xs btn-secondary" id="rpTabImageBtn">🖼️ Rendered Export Image Preview</button>` : ""}
+    </div>
+    <div style="font-size:0.78rem; color:var(--text-muted);">
+      Previewing live schedule — publishing or emailing happens only when you confirm.
+    </div>
+  `;
+
+  bodyEl.innerHTML = renderScheduleHtml();
+
+  const tabSchedBtn = document.getElementById("rpTabScheduleBtn");
+  const tabImgBtn = document.getElementById("rpTabImageBtn");
+  if (tabSchedBtn) {
+    tabSchedBtn.onclick = () => {
+      revokeActiveRosterPreviewUrl();
+      tabSchedBtn.className = "btn btn-xs btn-primary";
+      if (tabImgBtn) tabImgBtn.className = "btn btn-xs btn-secondary";
+      bodyEl.innerHTML = renderScheduleHtml();
+    };
+  }
+  if (tabImgBtn) {
+    tabImgBtn.onclick = async () => {
+      tabImgBtn.className = "btn btn-xs btn-primary";
+      if (tabSchedBtn) tabSchedBtn.className = "btn btn-xs btn-secondary";
+      bodyEl.innerHTML = `<div class="empty-state-box"><div class="spinner"></div><p>Rendering official export image...</p></div>`;
+      try {
+        const token = state.token || sessionStorage.getItem("wrmsToken");
+        const res = await fetch(`/api/rosters/cycle/${cycle.id}/export/image`, {
+          headers: { "Authorization": "Bearer " + token }
+        });
+        if (!res.ok) throw new Error("Unable to render roster image preview.");
+        const blob = await res.blob();
+        revokeActiveRosterPreviewUrl();
+        const url = window.URL.createObjectURL(blob);
+        window._wrmsActiveRosterPreviewUrl = url;
+        bodyEl.innerHTML = `
+          <div class="export-preview-image-stage">
+            <img src="${url}" alt="Roster Cycle ${cycle.id} Export Image" class="export-preview-img fit-screen" />
+          </div>
+        `;
+      } catch (e) {
+        bodyEl.innerHTML = `<div class="empty-state-box"><p style="color:#dc2626;">${escapeHTML(e.message)}</p></div>`;
+      }
+    };
+  }
+
+  const actionBtns = [];
+  actionBtns.push(`<button type="button" class="btn btn-secondary btn-sm" id="rpPrintBtn">🖨️ Print</button>`);
+  if (cycle.id && !opts.isCandidatePreview) {
+    actionBtns.push(`<button type="button" class="btn btn-secondary btn-sm" id="rpDlExcelBtn">📥 Download Excel</button>`);
+    actionBtns.push(`<button type="button" class="btn btn-secondary btn-sm" id="rpDlImageBtn">🖼️ Download Image</button>`);
+    if (!isPublished && status !== "LOCKED") {
+      actionBtns.push(`<button type="button" class="btn btn-primary btn-sm" id="rpPublishBtn">📢 Publish Roster</button>`);
+    } else {
+      actionBtns.push(`<button type="button" class="btn btn-primary btn-sm" id="rpEmailBtn">✉️ Email Roster</button>`);
+    }
+  } else if (opts.isCandidatePreview && typeof opts.onSelectCandidate === "function") {
+    actionBtns.push(`<button type="button" class="btn btn-primary btn-sm" id="rpSelectCandidateBtn">✅ Select This Candidate Draft</button>`);
+  }
+  actionBtns.push(`<button type="button" class="btn btn-outline btn-sm" id="rpFooterCloseBtn">Close</button>`);
+
+  footerEl.innerHTML = `
+    <div style="font-size:0.8rem; color:var(--text-muted);">No changes or emails are sent from preview mode.</div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">${actionBtns.join("")}</div>
+  `;
+
+  document.getElementById("rpFooterCloseBtn")?.addEventListener("click", closeRosterPreviewModal);
+  document.getElementById("rpPrintBtn")?.addEventListener("click", () => {
+    const printable = document.getElementById("rosterPreviewPrintable");
+    if (printable) {
+      const w = window.open("", "_blank", "width=1200,height=800");
+      if (w) {
+        w.document.write(`<!doctype html><html><head><title>${escapeHTML(titleEl.textContent)}</title><style>body{font-family:Arial,sans-serif;margin:16px;font-size:12px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:6px;text-align:center;}td:first-child,th:first-child{text-align:left;}.rp-pill{display:inline-block;padding:2px 7px;border-radius:4px;font-weight:700;font-size:11px;border:1px solid #cbd5e1;}.rp-sub{font-size:10px;color:#475569;margin-top:2px;}.rp-legend-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px;}.rp-warning-box{background:#fef3c7;border:1px solid #f59e0b;padding:8px 12px;margin-bottom:10px;}.rp-ok-box{background:#dcfce7;border:1px solid #16a34a;padding:8px 12px;margin-bottom:10px;}</style></head><body>${printable.innerHTML}</body></html>`);
+        w.document.close();
+        w.focus();
+        w.print();
+        return;
+      }
+    }
+    window.print();
+  });
+  document.getElementById("rpDlExcelBtn")?.addEventListener("click", () => downloadExcel(cycle.id));
+  document.getElementById("rpDlImageBtn")?.addEventListener("click", () => downloadImage(cycle.id));
+  document.getElementById("rpPublishBtn")?.addEventListener("click", async () => {
+    closeRosterPreviewModal();
+    await handlePublishRoster(cycle.id);
+  });
+  document.getElementById("rpEmailBtn")?.addEventListener("click", () => {
+    closeRosterPreviewModal();
+    sendRosterEmail(cycle.id);
+  });
+  document.getElementById("rpSelectCandidateBtn")?.addEventListener("click", () => opts.onSelectCandidate());
 }
 
 async function handleSelectCandidate(candidateId, rawDate) {
@@ -11305,12 +11693,16 @@ async function retryRosterEmail(cycleId) {
     state.isRetryingEmail = true;
     toast("Retrying email delivery for failed recipients...", "info");
     const logs = await apiRequest(`/api/rosters/cycle/${cycleId}/email/retry`, { method: "POST" });
+    if (!Array.isArray(logs) || logs.length === 0) {
+      toast("No failed email deliveries pending retry for this cycle.", "info");
+      return;
+    }
     const sent = logs.filter(l => l.status === "SENT").length;
     const failed = logs.filter(l => l.status === "FAILED").length;
     if (failed === 0) {
-      toast(`Retry successful: all ${sent} employees delivered.`, "success");
+      toast(`Retry successful: delivered to all ${sent} pending recipient(s).`, "success");
     } else {
-      toast(`Retry completed: ${sent} delivered, ${failed} still pending/failed.`, "warning");
+      toast(`Retry completed: ${sent} delivered, ${failed} still failed (check recipient email or mail provider).`, "warning");
     }
     broadcastDataMutation("ROSTER_EMAILED");
     if (state.activePage === "history") await renderHistoryView();
@@ -12507,6 +12899,9 @@ function renderLeaveApprovalsCategoryBody(leaves) {
                 <td style="font-size:0.8rem; color:var(--text-muted); white-space:nowrap;">${l.requestedAt ? l.requestedAt.replace('T', ' ').substring(0, 16) : '-'}</td>
                 <td><span class="status-pill pending">${l.status}</span></td>
                 <td style="text-align:right; white-space:nowrap;">
+                  <button type="button" class="btn btn-outline-primary btn-xs" data-preview-leave="${l.id}" data-status="${l.status}" title="Preview Staffing Impact Before Approval">
+                    🔍 Impact
+                  </button>
                   <button type="button" class="btn btn-primary btn-xs" data-approve-leave="${l.id}" data-status="${l.status}">
                     Approve
                   </button>
@@ -12630,6 +13025,15 @@ function bindUnifiedApprovalActions(container) {
   });
 
   // 2. Leave actions
+  container.querySelectorAll("[data-preview-leave]").forEach(btn => {
+    btn.addEventListener("click", async (e) => {
+      if (e) e.preventDefault();
+      const id = btn.getAttribute("data-preview-leave");
+      const status = btn.getAttribute("data-status");
+      await openLeaveImpactPreviewModal(id, status);
+    });
+  });
+
   container.querySelectorAll("[data-approve-leave]").forEach(btn => {
     btn.addEventListener("click", async (e) => {
       if (e) e.preventDefault();
@@ -12924,20 +13328,33 @@ function initRealtimeNotificationStream() {
       console.log("[WRMS SSE] Real-time notification received:", event.data);
       try {
         const notif = JSON.parse(event.data);
+        const dedupeKey = notif && notif.id != null ? String(notif.id) : `${notif?.title || ""}_${notif?.message || ""}`;
+        window._wrmsSeenSseNotifs = window._wrmsSeenSseNotifs || new Set();
+        if (window._wrmsSeenSseNotifs.has(dedupeKey)) {
+          return;
+        }
+        window._wrmsSeenSseNotifs.add(dedupeKey);
 
-        // 1. Play subtle toast alert
+        // 1. Play subtle in-app toast alert
         toast((notif.title || "New Notification") + (notif.message ? ": " + notif.message : ""), "info");
 
-        // 2. Refresh unread count in header/sidebar/dashboard
+        // 2. Show browser notification without duplicate popups across tabs if permitted
+        if (window.WrmsFcm && typeof window.WrmsFcm.showBrowserNotificationIfAllowed === "function") {
+          window.WrmsFcm.showBrowserNotificationIfAllowed(notif);
+        }
+
+        // 3. Refresh unread count in header/sidebar/dashboard
         fetchUnreadNotifCount();
 
-        // 3. If currently on notifications view, prepend smoothly
-        if (state.activeView === "notifications") {
+        // 4. Refresh notification flyout/page when open or active
+        const flyoutEl = document.getElementById("notificationDropdown");
+        const isFlyoutOpen = flyoutEl && !flyoutEl.classList.contains("hidden");
+        if (isFlyoutOpen || state.activePage === "notifications" || state.activeView === "notifications") {
           fetchNotifications();
         }
 
-        // 4. If on dashboard, refresh data without full reload
-        if (state.activeView === "dashboard" && typeof loadDashboardData === "function") {
+        // 5. If on dashboard, refresh data without full reload
+        if ((state.activePage === "dashboard" || state.activeView === "dashboard") && typeof loadDashboardData === "function") {
           loadDashboardData();
         }
       } catch (err) {
@@ -13127,8 +13544,133 @@ async function handleMarkAllNotificationsRead() {
   }
 }
 
-async function handlePublishRoster(cycleId) {
+async function openLeaveImpactPreviewModal(leaveId, status) {
+  let modal = document.getElementById("leaveImpactPreviewModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "leaveImpactPreviewModal";
+    modal.className = "modal-backdrop hidden";
+    modal.innerHTML = `
+      <div class="modal-box" style="width:min(95vw,860px);max-width:860px;max-height:90vh;display:flex;flex-direction:column;">
+        <div class="modal-header">
+          <div>
+            <h3 id="lipModalTitle" style="margin:0;">Leave Staffing Impact Preview</h3>
+            <small id="lipModalSub" class="text-muted"></small>
+          </div>
+          <button type="button" class="modal-close" id="lipCloseX">&times;</button>
+        </div>
+        <div id="lipModalBody" class="modal-body" style="overflow:auto;max-height:66vh;"></div>
+        <div class="modal-footer" id="lipModalFooter" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector("#lipCloseX").onclick = () => { modal.classList.add("hidden"); modal.style.display = "none"; };
+    modal.onclick = (ev) => { if (ev.target === modal) { modal.classList.add("hidden"); modal.style.display = "none"; } };
+  }
+  const titleEl = document.getElementById("lipModalTitle");
+  const subEl = document.getElementById("lipModalSub");
+  const bodyEl = document.getElementById("lipModalBody");
+  const footerEl = document.getElementById("lipModalFooter");
+  const closeLip = () => { modal.classList.add("hidden"); modal.style.display = "none"; };
+
+  titleEl.textContent = `Leave Impact Preview — Request #${leaveId}`;
+  subEl.textContent = "Inspecting existing roster assignments and shift capacities (no changes made)...";
+  bodyEl.innerHTML = `<div class="empty-state-box"><div class="spinner"></div><p>Evaluating leave impact...</p></div>`;
+  footerEl.innerHTML = `<button type="button" class="btn btn-outline btn-sm" id="lipCancelLoadingBtn">Close</button>`;
+  document.getElementById("lipCancelLoadingBtn").onclick = closeLip;
+  modal.classList.remove("hidden");
+  modal.style.display = "flex";
+
+  try {
+    const impact = await apiRequest(`/api/leaves/${leaveId}/impact-preview`);
+    subEl.textContent = `${impact.employeeName} (${impact.employeeCode}) • ${impact.startDate} to ${impact.endDate} • Status: ${impact.status}`;
+    const bannerBg = impact.replacementRequired ? "#fffbeb" : (impact.hasExistingAssignments ? "#eff6ff" : "#ecfdf5");
+    const bannerBorder = impact.replacementRequired ? "#f59e0b" : (impact.hasExistingAssignments ? "#3b82f6" : "#10b981");
+    const days = Array.isArray(impact.affectedDays) ? impact.affectedDays : [];
+
+    bodyEl.innerHTML = `
+      <div style="background:${bannerBg};border:1px solid ${bannerBorder};border-radius:8px;padding:12px 14px;margin-bottom:14px;">
+        <div style="font-weight:700;margin-bottom:4px;">${impact.replacementRequired ? "⚠️ Replacement Required on Affected Shift(s)" : "✅ Leave Impact Summary"}</div>
+        <div style="font-size:0.86rem;">${escapeHTML(impact.summaryMessage || "")}</div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr>
+            <th>Date</th><th>Current Assignment</th><th>Affected Shift</th><th>Capacity</th><th>Staffing (Current → Remaining)</th><th>Shortage / Status</th>
+          </tr></thead>
+          <tbody>
+            ${days.map(d => `
+              <tr>
+                <td style="white-space:nowrap;"><strong>${escapeHTML(d.date)}</strong> (${escapeHTML(d.dayOfWeek)})</td>
+                <td>${escapeHTML(d.currentAssignment)} <small class="text-muted">${d.cycleId ? "#" + d.cycleId + " (" + d.cycleStatus + ")" : ""}</small></td>
+                <td><strong>${escapeHTML(d.affectedShift)}</strong></td>
+                <td>${d.configuredShiftCapacity > 0 ? d.configuredShiftCapacity : "-"}</td>
+                <td>${d.currentShiftAssignedCount > 0 ? `${d.currentShiftAssignedCount} → <strong>${d.remainingAvailableStaff}</strong> (min ${d.minimumRequiredStaff})` : "-"}</td>
+                <td>${d.causesShortage ? `<span class="badge night">SHORTAGE / REPL NEEDED</span>` : (d.replacementRequired ? `<span class="badge evening">REPLACEMENT NEEDED</span>` : `<span class="badge general">NO SHORTAGE</span>`)}<div class="text-muted"><small>${escapeHTML(d.detail || "")}</small></div></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    footerEl.innerHTML = `
+      <div style="font-size:0.8rem;color:var(--text-muted);">No decision has been saved yet. Admin must confirm Approve or Reject.</div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-primary btn-sm" id="lipApproveBtn">✓ Approve Leave</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="lipRejectBtn" style="border-color:#ef4444;color:#dc2626;">✕ Reject Leave</button>
+        <button type="button" class="btn btn-outline btn-sm" id="lipCloseBtn">Close</button>
+      </div>
+    `;
+    document.getElementById("lipCloseBtn").onclick = closeLip;
+    document.getElementById("lipApproveBtn").onclick = async () => {
+      let endpoint = `/api/admin/approvals/leave/${leaveId}/approve`;
+      if (status === "PENDING_MODIFICATION") endpoint = `/api/leaves/${leaveId}/modification/approve`;
+      if (status === "PENDING_CANCELLATION") endpoint = `/api/leaves/${leaveId}/cancellation/approve`;
+      try {
+        document.getElementById("lipApproveBtn").disabled = true;
+        await apiRequest(endpoint, { method: "POST", body: { remarks: "Approved after impact review" } });
+        toast(`Leave request #${leaveId} approved!`, "success");
+        closeLip();
+        broadcastDataMutation("APPROVALS_CHANGED");
+        await renderUnifiedApprovalsView();
+      } catch (err) {
+        toast(`Failed to approve leave: ${err.message}`, "error");
+        document.getElementById("lipApproveBtn").disabled = false;
+      }
+    };
+    document.getElementById("lipRejectBtn").onclick = async () => {
+      const reason = prompt("Enter rejection reason for this leave request:", "Operational coverage requirements");
+      if (reason === null) return;
+      let endpoint = `/api/admin/approvals/leave/${leaveId}/reject`;
+      if (status === "PENDING_MODIFICATION") endpoint = `/api/leaves/${leaveId}/modification/reject`;
+      if (status === "PENDING_CANCELLATION") endpoint = `/api/leaves/${leaveId}/cancellation/reject`;
+      try {
+        await apiRequest(endpoint, { method: "POST", body: { remarks: reason || "Rejected after impact review" } });
+        toast(`Leave request #${leaveId} rejected`, "info");
+        closeLip();
+        broadcastDataMutation("APPROVALS_CHANGED");
+        await renderUnifiedApprovalsView();
+      } catch (err) {
+        toast(`Failed to reject leave: ${err.message}`, "error");
+      }
+    };
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="empty-state-box"><p style="color:#dc2626;">${escapeHTML(err.message || "Failed to load leave impact preview")}</p></div>`;
+  }
+}
+
+async function handlePublishRoster(cycleId, confirmed = false) {
   if (state.isPublishingRoster) return;
+  if (!confirmed) {
+    try {
+      const health = await apiRequest(`/api/admin/health/cycle/${cycleId}`);
+      openPublishConfirmationModal(cycleId, health);
+      return;
+    } catch (err) {
+      // Fallback to backend direct validation gate if health endpoint unavailable
+    }
+  }
   try {
     state.isPublishingRoster = true;
     const res = await apiRequest(`/api/rosters/cycle/${cycleId}/publish`, { method: "POST" });
@@ -13147,6 +13689,95 @@ async function handlePublishRoster(cycleId) {
   } finally {
     state.isPublishingRoster = false;
   }
+}
+
+function openPublishConfirmationModal(cycleId, health) {
+  let modal = document.getElementById("publishConfirmModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "publishConfirmModal";
+    modal.className = "modal-backdrop hidden";
+    modal.innerHTML = `
+      <div class="modal-box" style="width:min(95vw,860px);max-width:860px;max-height:90vh;display:flex;flex-direction:column;">
+        <div class="modal-header">
+          <div>
+            <h3 id="pubConfTitle" style="margin:0;">Roster Publish Validation &amp; Confirmation</h3>
+            <small id="pubConfSub" class="text-muted"></small>
+          </div>
+          <button type="button" class="modal-close" id="pubConfCloseX">&times;</button>
+        </div>
+        <div id="pubConfBody" class="modal-body" style="overflow:auto;max-height:66vh;"></div>
+        <div class="modal-footer" id="pubConfFooter" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector("#pubConfCloseX").onclick = () => { modal.classList.add("hidden"); modal.style.display = "none"; };
+    modal.onclick = (ev) => { if (ev.target === modal) { modal.classList.add("hidden"); modal.style.display = "none"; } };
+  }
+  const closeFn = () => { modal.classList.add("hidden"); modal.style.display = "none"; };
+  const ready = !!(health && health.readyToPublish && (health.criticalConflictsCount || 0) === 0);
+  const conflicts = Array.isArray(health?.conflicts) ? health.conflicts : [];
+  const criticals = conflicts.filter(c => String(c.severity || "").toUpperCase() === "CRITICAL");
+  const warnings = conflicts.filter(c => String(c.severity || "").toUpperCase() !== "CRITICAL");
+  const hardMap = health?.hardConstraints || {};
+
+  document.getElementById("pubConfTitle").textContent = `Publish Confirmation — Roster Cycle #${cycleId}`;
+  document.getElementById("pubConfSub").textContent = `${health?.startDate || "-"} to ${health?.endDate || "-"} • Health Score: ${health?.healthScore ?? "-"}% (${health?.overallValidationStatus || "-"})`;
+
+  document.getElementById("pubConfBody").innerHTML = `
+    <div style="background:${ready ? "#ecfdf5" : "#fef2f2"};border:1px solid ${ready ? "#10b981" : "#ef4444"};color:${ready ? "#065f46" : "#991b1b"};border-radius:8px;padding:12px 14px;margin-bottom:14px;">
+      <strong>${ready ? "✅ Ready to Publish" : "⛔ Publication Blocked — Critical Rule Violations Found"}</strong>
+      <div style="font-size:0.86rem;margin-top:4px;">${escapeHTML(health?.summaryStatus || "")}</div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
+      ${Object.entries(hardMap).map(([k, v]) => `<span class="badge ${v === "PASSED" ? "general" : "night"}">${escapeHTML(k)}: ${escapeHTML(v)}</span>`).join("")}
+    </div>
+    ${criticals.length > 0 ? `
+      <h4 style="color:#b91c1c;margin:0 0 8px 0;">Critical Blockers (${criticals.length})</h4>
+      <div class="table-wrap" style="margin-bottom:14px;"><table class="data-table"><thead><tr><th>Date</th><th>Staff / Target</th><th>Rule</th><th>Issue</th><th>Suggested Action</th></tr></thead><tbody>
+        ${criticals.map(c => `<tr>
+          <td>${escapeHTML(c.date || "-")}</td>
+          <td>${escapeHTML(c.employeeName || "-")}${c.shiftType ? " (" + escapeHTML(c.shiftType) + ")" : ""}</td>
+          <td><strong>${escapeHTML(c.ruleName || "-")}</strong></td>
+          <td>${escapeHTML(c.reason || "-")}</td>
+          <td><small>${escapeHTML(c.suggestedResolution || "-")}</small></td>
+        </tr>`).join("")}
+      </tbody></table></div>
+    ` : ""}
+    ${warnings.length > 0 ? `
+      <h4 style="color:#b45309;margin:0 0 8px 0;">Non-Critical Warnings (${warnings.length})</h4>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Target</th><th>Severity</th><th>Notice</th></tr></thead><tbody>
+        ${warnings.slice(0, 15).map(w => `<tr>
+          <td>${escapeHTML(w.date || "-")}</td>
+          <td>${escapeHTML(w.employeeName || "-")}</td>
+          <td><span class="badge evening">${escapeHTML(w.severity || "WARNING")}</span></td>
+          <td>${escapeHTML(w.reason || "-")}</td>
+        </tr>`).join("")}
+      </tbody></table></div>
+    ` : ""}
+  `;
+
+  const footerEl = document.getElementById("pubConfFooter");
+  footerEl.innerHTML = `
+    <div style="font-size:0.8rem;color:var(--text-muted);">${ready ? "Confirm to publish schedule and notify staff." : "Resolve critical conflicts before publishing."}</div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="pubConfHealthBtn">🩺 Open Health View</button>
+      <button type="button" class="btn btn-primary btn-sm" id="pubConfProceedBtn" ${ready ? "" : "disabled"}>📢 Confirm &amp; Publish Roster</button>
+      <button type="button" class="btn btn-outline btn-sm" id="pubConfCancelBtn">Cancel</button>
+    </div>
+  `;
+  document.getElementById("pubConfCancelBtn").onclick = closeFn;
+  document.getElementById("pubConfHealthBtn").onclick = () => {
+    closeFn();
+    state.healthSelectedCycleId = cycleId;
+    navigateTo("health");
+  };
+  document.getElementById("pubConfProceedBtn").onclick = async () => {
+    closeFn();
+    await handlePublishRoster(cycleId, true);
+  };
+  modal.classList.remove("hidden");
+  modal.style.display = "flex";
 }
 
 async function handleLockRoster(cycleId) {

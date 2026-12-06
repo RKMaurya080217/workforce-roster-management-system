@@ -13,6 +13,7 @@ import com.weeklyroster.entity.LeaveRequest;
 import com.weeklyroster.entity.LeaveStatus;
 import com.weeklyroster.entity.NotificationType;
 import com.weeklyroster.entity.RosterAssignment;
+import com.weeklyroster.entity.RosterCycle;
 import com.weeklyroster.entity.Shift;
 import com.weeklyroster.entity.ShiftType;
 import com.weeklyroster.exception.BusinessException;
@@ -38,6 +39,9 @@ public class LeaveService {
     private final AuditService auditService;
     private final NotificationService notificationService;
     private final EmployeeActivityLogService activityLogService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RosterHealthService rosterHealthService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public LeaveService(LeaveRequestRepository leaveRepository, EmployeeRepository employeeRepository,
@@ -281,23 +285,7 @@ public class LeaveService {
         leave.setReviewedAt(LocalDateTime.now());
 
         Shift offShift = shiftRepository.findByShiftType(ShiftType.OFF).orElse(null);
-        List<RosterAssignment> affectedAssignments = assignmentRepository
-                .findByEmployeeIdAndRosterDateBetween(leave.getEmployee().getId(), leave.getStartDate(), leave.getEndDate());
-        for (RosterAssignment assignment : affectedAssignments) {
-            if (!assignment.isOnLeave() && assignment.getShift() != null
-                    && assignment.getShift().getShiftType() != ShiftType.OFF
-                    && assignment.getPreviousShiftType() == null) {
-                assignment.setPreviousShiftType(assignment.getShift().getShiftType());
-            }
-            assignment.setOnLeave(true);
-            assignment.setWeeklyOff(false);
-            if (offShift != null) {
-                assignment.setShift(offShift);
-            }
-        }
-        if (!affectedAssignments.isEmpty()) {
-            assignmentRepository.saveAll(affectedAssignments);
-        }
+        List<RosterAssignment> affectedAssignments = enforceApprovedLeaveOnAssignments(leave, leave.getStartDate(), leave.getEndDate(), offShift);
 
         if (auditService != null) {
             auditService.log(AuditAction.LEAVE_APPROVED, "LEAVE_REQUEST", leave.getId(), null,
@@ -437,24 +425,8 @@ public class LeaveService {
             assignmentRepository.saveAll(oldAssignments);
         }
 
-        // 2. Check assignments in new date range
-        List<RosterAssignment> newAssignments = assignmentRepository
-                .findByEmployeeIdAndRosterDateBetween(leave.getEmployee().getId(), newStart, newEnd);
-        for (RosterAssignment assignment : newAssignments) {
-            if (!assignment.isOnLeave() && assignment.getShift() != null
-                    && assignment.getShift().getShiftType() != ShiftType.OFF
-                    && assignment.getPreviousShiftType() == null) {
-                assignment.setPreviousShiftType(assignment.getShift().getShiftType());
-            }
-            assignment.setOnLeave(true);
-            assignment.setWeeklyOff(false);
-            if (offShift != null) {
-                assignment.setShift(offShift);
-            }
-        }
-        if (!newAssignments.isEmpty()) {
-            assignmentRepository.saveAll(newAssignments);
-        }
+        // 2. Check assignments in new date range and revalidate any impacted roster cycles
+        enforceApprovedLeaveOnAssignments(leave, newStart, newEnd, offShift);
 
         if (auditService != null) {
             auditService.log(AuditAction.LEAVE_APPROVED, "LEAVE_REQUEST", leave.getId(), null,
@@ -632,6 +604,259 @@ public class LeaveService {
         }
 
         return toResponse(leave);
+    }
+
+    /**
+     * Converts any existing shift or weekly-off assignments overlapping an approved leave
+     * into LEAVE entries, clears manual locks on those dates, audits removals, and
+     * revalidates impacted roster cycles so admins are alerted to coverage deficits.
+     */
+    private List<RosterAssignment> enforceApprovedLeaveOnAssignments(LeaveRequest leave, LocalDate startDate, LocalDate endDate, Shift offShift) {
+        if (leave == null || leave.getEmployee() == null || startDate == null || endDate == null) {
+            return List.of();
+        }
+        List<RosterAssignment> affectedAssignments = assignmentRepository
+                .findByEmployeeIdAndRosterDateBetween(leave.getEmployee().getId(), startDate, endDate);
+        if (affectedAssignments == null || affectedAssignments.isEmpty()) {
+            return List.of();
+        }
+
+        java.util.Map<Long, RosterCycle> impactedCycles = new java.util.LinkedHashMap<>();
+        int removedShiftCount = 0;
+
+        for (RosterAssignment assignment : affectedAssignments) {
+            boolean hadWorkingShift = !assignment.isOnLeave() && !assignment.isWeeklyOff()
+                    && assignment.getShift() != null && assignment.getShift().getShiftType() != ShiftType.OFF;
+            ShiftType prevShiftType = (assignment.getShift() != null) ? assignment.getShift().getShiftType() : null;
+
+            if (hadWorkingShift && assignment.getPreviousShiftType() == null) {
+                assignment.setPreviousShiftType(prevShiftType);
+            }
+            if (!assignment.isOnLeave() || assignment.isWeeklyOff() || hadWorkingShift) {
+                assignment.setOnLeave(true);
+                assignment.setWeeklyOff(false);
+                if (offShift != null) {
+                    assignment.setShift(offShift);
+                }
+                assignment.setManualAssignment(false);
+                assignment.setOverridden(false);
+                assignment.setAssignmentSource("LEAVE");
+                assignment.setAssignmentReason("Approved Leave #" + leave.getId());
+                if (assignment.getCycle() != null && assignment.getCycle().getId() != null) {
+                    impactedCycles.put(assignment.getCycle().getId(), assignment.getCycle());
+                }
+            }
+            if (hadWorkingShift) {
+                removedShiftCount++;
+                if (auditService != null) {
+                    auditService.log(AuditAction.SHIFT_OVERRIDDEN, "ROSTER_ASSIGNMENT", assignment.getId(),
+                            assignment.getCycle() != null ? assignment.getCycle().getId() : null,
+                            leave.getEmployee().getId(),
+                            leave.getEmployee().getFirstName() + " " + leave.getEmployee().getLastName(),
+                            prevShiftType != null ? prevShiftType.name() : "SHIFT",
+                            "LEAVE",
+                            "Removed conflicting shift on " + assignment.getRosterDate() + " due to approved leave #" + leave.getId(),
+                            "SYSTEM");
+                }
+            }
+        }
+
+        assignmentRepository.saveAll(affectedAssignments);
+
+        if (rosterHealthService != null && !impactedCycles.isEmpty()) {
+            for (RosterCycle cycle : impactedCycles.values()) {
+                try {
+                    List<RosterAssignment> cycleAssignments = assignmentRepository.findByCycleIdOrderByRosterDateAsc(cycle.getId());
+                    var healthReport = rosterHealthService.evaluateHealth(cycle, cycleAssignments);
+                    if (healthReport != null && notificationService != null) {
+                        List<String> deficitDetails = new java.util.ArrayList<>();
+                        if (healthReport.conflicts() != null) {
+                            healthReport.conflicts().stream()
+                                    .filter(c -> c != null && ("CRITICAL".equalsIgnoreCase(c.severity())
+                                            || (c.ruleName() != null && c.ruleName().contains("Deficit"))))
+                                    .filter(c -> c.date() == null || (!c.date().isBefore(startDate) && !c.date().isAfter(endDate)))
+                                    .limit(5)
+                                    .forEach(c -> deficitDetails.add(c.date() + ": " + c.reason()));
+                        }
+                        if (!deficitDetails.isEmpty() || removedShiftCount > 0 && healthReport.criticalConflictsCount() > 0) {
+                            String empName = leave.getEmployee().getFirstName() + " " + leave.getEmployee().getLastName();
+                            String summary = deficitDetails.isEmpty()
+                                    ? ("Critical roster conflicts detected (" + healthReport.criticalConflictsCount() + ") in cycle #" + cycle.getId())
+                                    : String.join("; ", deficitDetails);
+                            notificationService.notifyAdmins(
+                                    "Leave Impact: Roster Coverage Alert",
+                                    "Approved leave for " + empName + " (" + startDate + " to " + endDate
+                                            + ") removed " + removedShiftCount + " assigned shift(s) from Roster Cycle #"
+                                            + cycle.getId() + ". Revalidation alert: " + summary,
+                                    NotificationType.ADMIN_ALERT,
+                                    "roster",
+                                    cycle.getId()
+                            );
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Best-effort revalidation alert during leave approval
+                }
+            }
+        }
+
+        return affectedAssignments;
+    }
+
+    public record LeaveAffectedDayImpact(
+            LocalDate date,
+            String dayOfWeek,
+            Long cycleId,
+            String cycleStatus,
+            String currentAssignment,
+            String affectedShift,
+            int configuredShiftCapacity,
+            int currentShiftAssignedCount,
+            int remainingAvailableStaff,
+            int minimumRequiredStaff,
+            boolean replacementRequired,
+            boolean causesShortage,
+            String detail
+    ) {}
+
+    public record LeaveImpactPreviewResponse(
+            Long leaveId,
+            Long employeeId,
+            String employeeCode,
+            String employeeName,
+            LocalDate startDate,
+            LocalDate endDate,
+            String status,
+            String requestType,
+            boolean hasExistingAssignments,
+            boolean replacementRequired,
+            int shortageDaysCount,
+            String summaryMessage,
+            List<LeaveAffectedDayImpact> affectedDays
+    ) {}
+
+    /**
+     * Read-only staffing impact preview evaluated BEFORE Admin decides to approve or reject
+     * a leave request. Does NOT modify leave status or roster assignments.
+     */
+    @Transactional(readOnly = true)
+    public LeaveImpactPreviewResponse previewImpact(Long leaveId) {
+        LeaveRequest leave = leaveRepository.findById(leaveId)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave request not found"));
+        Employee emp = leave.getEmployee();
+        LocalDate effectiveStart = (leave.getStatus() == LeaveStatus.PENDING_MODIFICATION && leave.getPendingStartDate() != null)
+                ? leave.getPendingStartDate() : leave.getStartDate();
+        LocalDate effectiveEnd = (leave.getStatus() == LeaveStatus.PENDING_MODIFICATION && leave.getPendingEndDate() != null)
+                ? leave.getPendingEndDate() : leave.getEndDate();
+
+        List<RosterAssignment> empAssignments = assignmentRepository
+                .findByEmployeeIdAndRosterDateBetween(emp.getId(), effectiveStart, effectiveEnd);
+        java.util.Map<LocalDate, RosterAssignment> empByDate = new java.util.HashMap<>();
+        if (empAssignments != null) {
+            for (RosterAssignment a : empAssignments) {
+                if (a.getRosterDate() != null) empByDate.put(a.getRosterDate(), a);
+            }
+        }
+
+        List<RosterAssignment> dateWindowAll = assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(effectiveStart, effectiveEnd);
+        java.util.Map<LocalDate, java.util.Map<ShiftType, Integer>> shiftCountsByDate = new java.util.HashMap<>();
+        for (RosterAssignment a : dateWindowAll) {
+            if (a.getCycle() != null && a.getCycle().getStatus() == com.weeklyroster.entity.RosterStatus.CANDIDATE) {
+                continue;
+            }
+            if (!a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF) {
+                shiftCountsByDate
+                        .computeIfAbsent(a.getRosterDate(), k -> new java.util.EnumMap<>(ShiftType.class))
+                        .merge(a.getShift().getShiftType(), 1, Integer::sum);
+            }
+        }
+
+        java.util.Map<ShiftType, Shift> shiftDefs = new java.util.EnumMap<>(ShiftType.class);
+        for (Shift s : shiftRepository.findByActiveTrueOrderByIdAsc()) {
+            if (s.getShiftType() != null) shiftDefs.put(s.getShiftType(), s);
+        }
+
+        List<LeaveAffectedDayImpact> affectedDays = new java.util.ArrayList<>();
+        boolean hasExistingAssignments = false;
+        boolean anyReplacementRequired = false;
+        int shortageDaysCount = 0;
+
+        for (LocalDate d = effectiveStart; !d.isAfter(effectiveEnd); d = d.plusDays(1)) {
+            RosterAssignment a = empByDate.get(d);
+            String dow = d.getDayOfWeek().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH);
+            if (a == null) {
+                affectedDays.add(new LeaveAffectedDayImpact(
+                        d, dow, null, "NO_ROSTER", "NOT_GENERATED", "NONE",
+                        0, 0, 0, 0, false, false,
+                        "No roster generated yet for " + d + "; future generation will exclude employee."
+                ));
+                continue;
+            }
+            hasExistingAssignments = true;
+            Long cid = a.getCycle() != null ? a.getCycle().getId() : null;
+            String cStatus = (a.getCycle() != null && a.getCycle().getStatus() != null) ? a.getCycle().getStatus().name() : "UNKNOWN";
+
+            if (a.isOnLeave()) {
+                affectedDays.add(new LeaveAffectedDayImpact(
+                        d, dow, cid, cStatus, "ON_LEAVE", "NONE",
+                        0, 0, 0, 0, false, false, "Already marked On Leave."
+                ));
+                continue;
+            }
+            if (a.isWeeklyOff() || a.getShift() == null || a.getShift().getShiftType() == ShiftType.OFF) {
+                affectedDays.add(new LeaveAffectedDayImpact(
+                        d, dow, cid, cStatus, "WEEKLY_OFF", "OFF",
+                        0, 0, 0, 0, false, false, "Scheduled as Weekly OFF; no shift replacement needed."
+                ));
+                continue;
+            }
+
+            ShiftType st = a.getShift().getShiftType();
+            Shift def = shiftDefs.getOrDefault(st, a.getShift());
+            int cap = def != null ? def.getCapacity() : 0;
+            int assigned = shiftCountsByDate.getOrDefault(d, java.util.Collections.emptyMap()).getOrDefault(st, 1);
+            int remaining = Math.max(0, assigned - 1);
+            int minReq = switch (st) {
+                case MORNING, EVENING -> 2;
+                case NIGHT -> 1;
+                default -> 1;
+            };
+            boolean causesShortage = remaining < minReq;
+            boolean replReq = causesShortage || (st == ShiftType.NIGHT && remaining == 0);
+            if (replReq) anyReplacementRequired = true;
+            if (causesShortage) shortageDaysCount++;
+
+            String msg = causesShortage
+                    ? ("Removing " + emp.getFirstName() + " from " + st + " drops available staff from " + assigned + " to " + remaining + " (minimum required: " + minReq + "). Replacement required.")
+                    : ("Removing " + emp.getFirstName() + " from " + st + " leaves " + remaining + " staff available.");
+
+            affectedDays.add(new LeaveAffectedDayImpact(
+                    d, dow, cid, cStatus, st.name(), st.name(),
+                    cap, assigned, remaining, minReq, replReq, causesShortage, msg
+            ));
+        }
+
+        String summary = !hasExistingAssignments
+                ? "No existing roster generated for these dates. Approving will block future shift assignments."
+                : (anyReplacementRequired
+                        ? ("Replacement required: " + shortageDaysCount + " day(s) will fall below minimum shift coverage if approved.")
+                        : "Conflict detected on existing roster (working/off assignment(s)), remaining shift coverage stays within minimum threshold.");
+
+        return new LeaveImpactPreviewResponse(
+                leave.getId(),
+                emp.getId(),
+                emp.getEmployeeCode(),
+                emp.getFirstName() + " " + (emp.getLastName() != null ? emp.getLastName() : ""),
+                effectiveStart,
+                effectiveEnd,
+                leave.getStatus() != null ? leave.getStatus().name() : "UNKNOWN",
+                leave.getRequestType() != null ? leave.getRequestType() : "LEAVE",
+                hasExistingAssignments,
+                anyReplacementRequired,
+                shortageDaysCount,
+                summary,
+                affectedDays
+        );
     }
 
     private void verifyEmployeeAccess(Long targetEmployeeId) {

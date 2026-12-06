@@ -33,6 +33,9 @@ public class ExportCenterService {
     private final WorkDayReportService workDayReportService;
     private final HolidayRepository holidayRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EmployeeReportService employeeReportService;
+
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -58,9 +61,250 @@ public class ExportCenterService {
         this.holidayRepository = holidayRepository;
     }
 
+    private static final int PREVIEW_ROW_LIMIT = 500;
+
+    private record ReportPayload(String title, String reportType, List<String[]> rows) {}
+
+    public record ExportPreviewSheet(String name, List<String> headers, List<List<String>> rows) {}
+
+    public record ExportPreviewData(
+            String title,
+            String reportType,
+            String format,
+            boolean previewSupported,
+            String message,
+            int totalRows,
+            boolean truncated,
+            int previewRowLimit,
+            List<ExportPreviewSheet> sheets
+    ) {}
+
     public byte[] generateExport(ExportReportRequest req) {
-        String reportType = req.reportType() != null ? req.reportType().toUpperCase() : "WEEKLY_ROSTER";
-        String format = req.format() != null ? req.format().toLowerCase() : "xlsx";
+        String format = req.format() != null ? req.format().toLowerCase(Locale.ROOT) : "xlsx";
+        String reportType = req.reportType() != null ? req.reportType().toUpperCase(Locale.ROOT) : "WEEKLY_ROSTER";
+        if (employeeReportService != null && isEmployeeAnalyticsReportType(reportType)) {
+            var filter = toEmployeeReportFilter(req, reportType);
+            var period = employeeReportService.resolvePeriod(filter);
+            List<ExportPreviewSheet> sheets = employeeReportService.buildExportSheets(filter);
+            String title = "WRMS " + reportType.replace("_", " ") + " (" + period.startDate() + " to " + period.endDate() + ")";
+            return generateMultiSheetExport(title, format, sheets);
+        }
+        ReportPayload payload = buildReportPayload(req);
+        try {
+            if ("csv".equalsIgnoreCase(format)) {
+                return buildCsv(payload.title(), payload.rows());
+            } else if ("pdf".equalsIgnoreCase(format)) {
+                return com.weeklyroster.export.EnterprisePdfExporter.generatePdf(payload.title(), payload.rows());
+            } else if ("png".equalsIgnoreCase(format) || "jpg".equalsIgnoreCase(format) || "jpeg".equalsIgnoreCase(format)) {
+                return com.weeklyroster.export.EnterpriseImageExporter.generateImage(payload.title(), payload.rows(), format);
+            } else {
+                return buildExcelXml(payload.title(), payload.rows());
+            }
+        } catch (Exception e) {
+            throw new BusinessException("Failed to generate " + format.toUpperCase(Locale.ROOT) + " export: " + e.getMessage());
+        }
+    }
+
+    public byte[] generateMultiSheetExport(String title, String format, List<ExportPreviewSheet> sheets) {
+        if (sheets == null || sheets.isEmpty()) {
+            throw new BusinessException("No report data available for the selected criteria.");
+        }
+        String fmt = format != null ? format.toLowerCase(Locale.ROOT).trim() : "xlsx";
+        try {
+            if ("xlsx".equals(fmt)) {
+                return buildMultiSheetExcelXml(sheets);
+            }
+            List<String[]> flatRows = flattenSheetsToRows(sheets);
+            if (flatRows.size() <= 1) {
+                throw new BusinessException("No rows available for the selected report criteria.");
+            }
+            if ("csv".equals(fmt)) {
+                return buildCsv(title, flatRows);
+            } else if ("pdf".equals(fmt)) {
+                return com.weeklyroster.export.EnterprisePdfExporter.generatePdf(title, flatRows);
+            } else if ("png".equals(fmt) || "jpg".equals(fmt) || "jpeg".equals(fmt)) {
+                return com.weeklyroster.export.EnterpriseImageExporter.generateImage(title, flatRows, fmt);
+            } else {
+                return buildMultiSheetExcelXml(sheets);
+            }
+        } catch (BusinessException be) {
+            throw be;
+        } catch (Exception e) {
+            throw new BusinessException("Failed to generate " + fmt.toUpperCase(Locale.ROOT) + " export: " + e.getMessage());
+        }
+    }
+
+    public ExportPreviewData buildMultiSheetPreviewData(String title, String reportType, String format, List<ExportPreviewSheet> sheets) {
+        String fmt = format != null ? format.toLowerCase(Locale.ROOT).trim() : "xlsx";
+        Set<String> supported = Set.of("xlsx", "csv", "pdf", "png", "jpg", "jpeg");
+        if (!supported.contains(fmt)) {
+            return new ExportPreviewData(title, reportType, fmt, false,
+                    "Preview is not supported for format '" + fmt + "'. Please download the file instead.",
+                    0, false, PREVIEW_ROW_LIMIT, List.of());
+        }
+        if ("pdf".equals(fmt) || "png".equals(fmt) || "jpg".equals(fmt) || "jpeg".equals(fmt)) {
+            int total = sheets.stream().mapToInt(s -> s.rows() != null ? s.rows().size() : 0).sum();
+            return new ExportPreviewData(title, reportType, "jpeg".equals(fmt) ? "jpg" : fmt,
+                    true, "Binary preview available via inline preview endpoint.", total, false, PREVIEW_ROW_LIMIT, List.of());
+        }
+
+        if ("csv".equals(fmt)) {
+            List<String[]> flat = flattenSheetsToRows(sheets);
+            byte[] csvBytes = buildCsv(title, flat);
+            List<List<String>> parsed = parseCsvBytes(csvBytes);
+            List<String> hdrs = parsed.isEmpty() ? List.of() : parsed.get(0);
+            List<List<String>> data = parsed.size() > 1 ? parsed.subList(1, parsed.size()) : List.of();
+            boolean truncated = data.size() > PREVIEW_ROW_LIMIT;
+            List<List<String>> limited = truncated ? data.subList(0, PREVIEW_ROW_LIMIT) : data;
+            return new ExportPreviewData(title, reportType, fmt, true,
+                    truncated ? "Showing first " + PREVIEW_ROW_LIMIT + " of " + data.size() + " rows." : null,
+                    data.size(), truncated, PREVIEW_ROW_LIMIT,
+                    List.of(new ExportPreviewSheet("CSV View", hdrs, limited)));
+        }
+
+        int totalRows = 0;
+        boolean anyTruncated = false;
+        List<ExportPreviewSheet> limitedSheets = new ArrayList<>();
+        for (ExportPreviewSheet s : sheets) {
+            List<List<String>> rows = s.rows() != null ? s.rows() : List.of();
+            totalRows += rows.size();
+            if (rows.size() > PREVIEW_ROW_LIMIT) {
+                anyTruncated = true;
+                limitedSheets.add(new ExportPreviewSheet(s.name(), s.headers(), rows.subList(0, PREVIEW_ROW_LIMIT)));
+            } else {
+                limitedSheets.add(s);
+            }
+        }
+        return new ExportPreviewData(
+                title, reportType, fmt, true,
+                anyTruncated ? "Some sheets exceed " + PREVIEW_ROW_LIMIT + " rows and were truncated for preview. Download Excel for complete data." : null,
+                totalRows, anyTruncated, PREVIEW_ROW_LIMIT, limitedSheets
+        );
+    }
+
+    private boolean isEmployeeAnalyticsReportType(String reportType) {
+        return Set.of(
+                "CONSOLIDATED_EMPLOYEE_REPORT",
+                "WORKLOAD_FAIRNESS",
+                "REST_HOURS_REPORT",
+                "LEAVE_HOLIDAY_IMPACT",
+                "SCHEDULED_HOURS_REPORT",
+                "ROSTER_HISTORY",
+                "EMPLOYEE_PROFILE"
+        ).contains(reportType);
+    }
+
+    private EmployeeReportService.ReportFilter toEmployeeReportFilter(ExportReportRequest req, String reportType) {
+        return new EmployeeReportService.ReportFilter(
+                req.employeeId(),
+                null,
+                (req.startDate() != null || req.endDate() != null) ? "CUSTOM" : "MONTHLY",
+                req.startDate(),
+                req.endDate(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                reportType
+        );
+    }
+
+    /**
+     * Generates structured preview metadata and rows from the same export payload
+     * used for downloadable files, without altering export output bytes.
+     */
+    public ExportPreviewData generatePreviewData(ExportReportRequest req) {
+        String format = req.format() != null ? req.format().toLowerCase(Locale.ROOT).trim() : "xlsx";
+        String reportType = req.reportType() != null ? req.reportType().toUpperCase(Locale.ROOT) : "WEEKLY_ROSTER";
+        if (employeeReportService != null && isEmployeeAnalyticsReportType(reportType)) {
+            var filter = toEmployeeReportFilter(req, reportType);
+            var period = employeeReportService.resolvePeriod(filter);
+            List<ExportPreviewSheet> sheets = employeeReportService.buildExportSheets(filter);
+            String title = "WRMS " + reportType.replace("_", " ") + " (" + period.startDate() + " to " + period.endDate() + ")";
+            return buildMultiSheetPreviewData(title, reportType, format, sheets);
+        }
+        ReportPayload payload = buildReportPayload(req);
+        Set<String> supported = Set.of("xlsx", "csv", "pdf", "png", "jpg", "jpeg");
+        if (!supported.contains(format)) {
+            return new ExportPreviewData(
+                    payload.title(),
+                    payload.reportType(),
+                    format,
+                    false,
+                    "Preview is not supported for format '" + format + "'. Please download the file instead.",
+                    0,
+                    false,
+                    PREVIEW_ROW_LIMIT,
+                    List.of()
+            );
+        }
+
+        if ("pdf".equals(format) || "png".equals(format) || "jpg".equals(format) || "jpeg".equals(format)) {
+            int dataCount = Math.max(0, payload.rows().size() - 1);
+            return new ExportPreviewData(
+                    payload.title(),
+                    payload.reportType(),
+                    "jpeg".equals(format) ? "jpg" : format,
+                    true,
+                    "Binary preview available via inline preview endpoint.",
+                    dataCount,
+                    false,
+                    PREVIEW_ROW_LIMIT,
+                    List.of()
+            );
+        }
+
+        List<String> headers = new ArrayList<>();
+        List<List<String>> allDataRows = new ArrayList<>();
+        if ("csv".equals(format)) {
+            byte[] csvBytes = buildCsv(payload.title(), payload.rows());
+            List<List<String>> parsed = parseCsvBytes(csvBytes);
+            if (!parsed.isEmpty()) {
+                headers = parsed.get(0);
+                for (int i = 1; i < parsed.size(); i++) {
+                    allDataRows.add(parsed.get(i));
+                }
+            }
+        } else {
+            List<String[]> rawRows = payload.rows();
+            if (!rawRows.isEmpty()) {
+                headers = Arrays.stream(rawRows.get(0)).map(v -> v != null ? v : "").toList();
+                for (int i = 1; i < rawRows.size(); i++) {
+                    String[] r = rawRows.get(i);
+                    List<String> rowList = new ArrayList<>(r.length);
+                    for (String cell : r) {
+                        rowList.add(cell != null ? cell : "");
+                    }
+                    allDataRows.add(rowList);
+                }
+            }
+        }
+
+        int totalRows = allDataRows.size();
+        boolean truncated = totalRows > PREVIEW_ROW_LIMIT;
+        List<List<String>> previewRows = truncated ? allDataRows.subList(0, PREVIEW_ROW_LIMIT) : allDataRows;
+        ExportPreviewSheet sheet = new ExportPreviewSheet("Report", headers, previewRows);
+        String msg = truncated
+                ? "Showing first " + PREVIEW_ROW_LIMIT + " of " + totalRows + " rows. Download the file to view all rows."
+                : null;
+        return new ExportPreviewData(
+                payload.title(),
+                payload.reportType(),
+                format,
+                true,
+                msg,
+                totalRows,
+                truncated,
+                PREVIEW_ROW_LIMIT,
+                List.of(sheet)
+        );
+    }
+
+    private ReportPayload buildReportPayload(ExportReportRequest req) {
+        String reportType = req.reportType() != null ? req.reportType().toUpperCase(Locale.ROOT) : "WEEKLY_ROSTER";
+        String format = req.format() != null ? req.format().toLowerCase(Locale.ROOT) : "xlsx";
 
         LocalDate start = req.startDate();
         LocalDate end = req.endDate();
@@ -362,20 +606,84 @@ public class ExportCenterService {
         if (rows.size() <= 1) {
             throw new BusinessException("No data available for the selected criteria.");
         }
+        return new ReportPayload(title, reportType, rows);
+    }
 
-        try {
-            if ("csv".equalsIgnoreCase(format)) {
-                return buildCsv(title, rows);
-            } else if ("pdf".equalsIgnoreCase(format)) {
-                return com.weeklyroster.export.EnterprisePdfExporter.generatePdf(title, rows);
-            } else if ("png".equalsIgnoreCase(format) || "jpg".equalsIgnoreCase(format) || "jpeg".equalsIgnoreCase(format)) {
-                return com.weeklyroster.export.EnterpriseImageExporter.generateImage(title, rows, format);
-            } else {
-                return buildExcelXml(title, rows);
-            }
-        } catch (Exception e) {
-            throw new BusinessException("Failed to generate " + format.toUpperCase() + " export: " + e.getMessage());
+    private List<List<String>> parseCsvBytes(byte[] csvBytes) {
+        String text = new String(csvBytes, StandardCharsets.UTF_8);
+        if (!text.isEmpty() && text.charAt(0) == '\ufeff') {
+            text = text.substring(1);
         }
+        List<List<String>> records = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder currentCell = new StringBuilder();
+        boolean inQuotes = false;
+        boolean atLineStart = true;
+
+        int i = 0;
+        int len = text.length();
+        while (i < len) {
+            char ch = text.charAt(i);
+            if (!inQuotes && atLineStart) {
+                if (ch == '#') {
+                    while (i < len && text.charAt(i) != '\n') {
+                        i++;
+                    }
+                    if (i < len && text.charAt(i) == '\n') {
+                        i++;
+                    }
+                    continue;
+                }
+                if (ch == '\r' || ch == '\n') {
+                    i++;
+                    continue;
+                }
+                atLineStart = false;
+            }
+
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < len && text.charAt(i + 1) == '"') {
+                        currentCell.append('"');
+                        i += 2;
+                    } else {
+                        inQuotes = false;
+                        i++;
+                    }
+                } else {
+                    currentCell.append(ch);
+                    i++;
+                }
+            } else {
+                if (ch == '"' && currentCell.isEmpty()) {
+                    inQuotes = true;
+                    i++;
+                } else if (ch == ',') {
+                    currentRow.add(currentCell.toString());
+                    currentCell.setLength(0);
+                    i++;
+                } else if (ch == '\r' || ch == '\n') {
+                    if (ch == '\r' && i + 1 < len && text.charAt(i + 1) == '\n') {
+                        i += 2;
+                    } else {
+                        i++;
+                    }
+                    currentRow.add(currentCell.toString());
+                    currentCell.setLength(0);
+                    records.add(currentRow);
+                    currentRow = new ArrayList<>();
+                    atLineStart = true;
+                } else {
+                    currentCell.append(ch);
+                    i++;
+                }
+            }
+        }
+        if (!currentCell.isEmpty() || !currentRow.isEmpty()) {
+            currentRow.add(currentCell.toString());
+            records.add(currentRow);
+        }
+        return records;
     }
 
     private byte[] buildCsv(String title, List<String[]> rows) {
@@ -414,18 +722,82 @@ public class ExportCenterService {
         return s.substring(0, max - 2) + "..";
     }
 
+    private List<String[]> flattenSheetsToRows(List<ExportPreviewSheet> sheets) {
+        List<String[]> out = new ArrayList<>();
+        if (sheets.size() == 1) {
+            ExportPreviewSheet s = sheets.get(0);
+            if (s.headers() != null && !s.headers().isEmpty()) {
+                out.add(s.headers().toArray(new String[0]));
+            }
+            if (s.rows() != null) {
+                for (List<String> r : s.rows()) {
+                    out.add(r.toArray(new String[0]));
+                }
+            }
+            return out;
+        }
+        ExportPreviewSheet primary = sheets.get(0);
+        int maxCols = primary.headers() != null ? primary.headers().size() : 1;
+        for (ExportPreviewSheet s : sheets) {
+            if (s.headers() != null) maxCols = Math.max(maxCols, s.headers().size());
+        }
+        String[] rootHdr = new String[maxCols];
+        Arrays.fill(rootHdr, "");
+        if (primary.headers() != null) {
+            for (int i = 0; i < primary.headers().size(); i++) rootHdr[i] = primary.headers().get(i);
+        }
+        out.add(rootHdr);
+        for (int idx = 0; idx < sheets.size(); idx++) {
+            ExportPreviewSheet s = sheets.get(idx);
+            if (idx > 0) {
+                String[] secHdr = new String[maxCols];
+                Arrays.fill(secHdr, "");
+                secHdr[0] = "=== " + s.name().toUpperCase(Locale.ROOT) + " ===";
+                out.add(secHdr);
+                if (s.headers() != null && !s.headers().isEmpty()) {
+                    String[] hRow = new String[maxCols];
+                    Arrays.fill(hRow, "");
+                    for (int i = 0; i < s.headers().size(); i++) hRow[i] = s.headers().get(i);
+                    out.add(hRow);
+                }
+            }
+            if (s.rows() != null) {
+                for (List<String> r : s.rows()) {
+                    String[] dRow = new String[maxCols];
+                    Arrays.fill(dRow, "");
+                    for (int i = 0; i < Math.min(maxCols, r.size()); i++) dRow[i] = r.get(i);
+                    out.add(dRow);
+                }
+            }
+        }
+        return out;
+    }
+
     private byte[] buildExcelXml(String title, List<String[]> rows) throws IOException {
+        List<String> headers = rows.isEmpty() ? List.of() : Arrays.asList(rows.get(0));
+        List<List<String>> data = new ArrayList<>();
+        for (int i = 1; i < rows.size(); i++) {
+            data.add(Arrays.asList(rows.get(i)));
+        }
+        return buildMultiSheetExcelXml(List.of(new ExportPreviewSheet("Report", headers, data)));
+    }
+
+    private byte[] buildMultiSheetExcelXml(List<ExportPreviewSheet> sheets) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(baos)) {
-            addZip(zos, "[Content_Types].xml",
-                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-                    + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n"
-                    + "  <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n"
-                    + "  <Default Extension=\"xml\" ContentType=\"application/xml\"/>\n"
-                    + "  <Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>\n"
-                    + "  <Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>\n"
-                    + "  <Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>\n"
-                    + "</Types>");
+            StringBuilder ct = new StringBuilder();
+            ct.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+              .append("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n")
+              .append("  <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n")
+              .append("  <Default Extension=\"xml\" ContentType=\"application/xml\"/>\n")
+              .append("  <Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>\n");
+            for (int i = 1; i <= sheets.size(); i++) {
+                ct.append("  <Override PartName=\"/xl/worksheets/sheet").append(i)
+                  .append(".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>\n");
+            }
+            ct.append("  <Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>\n")
+              .append("</Types>");
+            addZip(zos, "[Content_Types].xml", ct.toString());
 
             addZip(zos, "_rels/.rels",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
@@ -433,20 +805,31 @@ public class ExportCenterService {
                     + "  <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>\n"
                     + "</Relationships>");
 
-            addZip(zos, "xl/_rels/workbook.xml.rels",
-                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n"
-                    + "  <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>\n"
-                    + "  <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\n"
-                    + "</Relationships>");
+            StringBuilder wbRels = new StringBuilder();
+            wbRels.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+                  .append("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n");
+            for (int i = 1; i <= sheets.size(); i++) {
+                wbRels.append("  <Relationship Id=\"rId").append(i)
+                      .append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet")
+                      .append(i).append(".xml\"/>\n");
+            }
+            wbRels.append("  <Relationship Id=\"rId").append(sheets.size() + 1)
+                  .append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\n")
+                  .append("</Relationships>");
+            addZip(zos, "xl/_rels/workbook.xml.rels", wbRels.toString());
 
-            addZip(zos, "xl/workbook.xml",
-                    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-                    + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n"
-                    + "  <sheets>\n"
-                    + "    <sheet name=\"Report\" sheetId=\"1\" r:id=\"rId1\"/>\n"
-                    + "  </sheets>\n"
-                    + "</workbook>");
+            StringBuilder wb = new StringBuilder();
+            wb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+              .append("<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n")
+              .append("  <sheets>\n");
+            Set<String> usedNames = new HashSet<>();
+            for (int i = 0; i < sheets.size(); i++) {
+                String safeName = sanitizeSheetName(sheets.get(i).name(), i + 1, usedNames);
+                wb.append("    <sheet name=\"").append(escapeXml(safeName)).append("\" sheetId=\"").append(i + 1)
+                  .append("\" r:id=\"rId").append(i + 1).append("\"/>\n");
+            }
+            wb.append("  </sheets>\n</workbook>");
+            addZip(zos, "xl/workbook.xml", wb.toString());
 
             addZip(zos, "xl/styles.xml",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
@@ -464,32 +847,55 @@ public class ExportCenterService {
                     + "  </cellXfs>\n"
                     + "</styleSheet>");
 
-            StringBuilder sheetXml = new StringBuilder();
-            sheetXml.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
-            sheetXml.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\n");
-            sheetXml.append("  <sheetData>\n");
+            for (int sIdx = 0; sIdx < sheets.size(); sIdx++) {
+                ExportPreviewSheet sheet = sheets.get(sIdx);
+                StringBuilder sheetXml = new StringBuilder();
+                sheetXml.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n");
+                sheetXml.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\n");
+                sheetXml.append("  <sheetData>\n");
 
-            int rowIdx = 1;
-            for (String[] row : rows) {
-                sheetXml.append("    <row r=\"").append(rowIdx).append("\">\n");
-                for (int colIdx = 0; colIdx < row.length; colIdx++) {
-                    String colLetter = getColLetter(colIdx + 1);
-                    String cellRef = colLetter + rowIdx;
-                    String val = escapeXml(row[colIdx] != null ? row[colIdx] : "");
-                    int style = (rowIdx == 1) ? 1 : 0;
-                    sheetXml.append("      <c r=\"").append(cellRef).append("\" t=\"inlineStr\" s=\"").append(style).append("\"><is><t>")
-                            .append(val).append("</t></is></c>\n");
+                int rowIdx = 1;
+                if (sheet.headers() != null && !sheet.headers().isEmpty()) {
+                    appendWorksheetRow(sheetXml, rowIdx++, sheet.headers(), 1);
                 }
-                sheetXml.append("    </row>\n");
-                rowIdx++;
+                if (sheet.rows() != null) {
+                    for (List<String> row : sheet.rows()) {
+                        appendWorksheetRow(sheetXml, rowIdx++, row, 0);
+                    }
+                }
+                sheetXml.append("  </sheetData>\n</worksheet>");
+                addZip(zos, "xl/worksheets/sheet" + (sIdx + 1) + ".xml", sheetXml.toString());
             }
-
-            sheetXml.append("  </sheetData>\n");
-            sheetXml.append("</worksheet>");
-
-            addZip(zos, "xl/worksheets/sheet1.xml", sheetXml.toString());
         }
         return baos.toByteArray();
+    }
+
+    private void appendWorksheetRow(StringBuilder sheetXml, int rowIdx, List<String> cells, int style) {
+        sheetXml.append("    <row r=\"").append(rowIdx).append("\">\n");
+        for (int colIdx = 0; colIdx < cells.size(); colIdx++) {
+            String cellRef = getColLetter(colIdx + 1) + rowIdx;
+            String val = escapeXml(cells.get(colIdx) != null ? cells.get(colIdx) : "");
+            sheetXml.append("      <c r=\"").append(cellRef).append("\" t=\"inlineStr\" s=\"").append(style)
+                    .append("\"><is><t>").append(val).append("</t></is></c>\n");
+        }
+        sheetXml.append("    </row>\n");
+    }
+
+    private String sanitizeSheetName(String raw, int index, Set<String> usedNames) {
+        String clean = (raw != null && !raw.isBlank() ? raw : "Sheet" + index)
+                .replaceAll("[\\\\/?*\\[\\]:]", " ")
+                .trim();
+        if (clean.length() > 31) clean = clean.substring(0, 31).trim();
+        if (clean.isEmpty()) clean = "Sheet" + index;
+        String candidate = clean;
+        int suffix = 2;
+        while (usedNames.contains(candidate.toLowerCase(Locale.ROOT))) {
+            String tag = " (" + suffix++ + ")";
+            int keep = Math.max(1, 31 - tag.length());
+            candidate = clean.substring(0, Math.min(clean.length(), keep)) + tag;
+        }
+        usedNames.add(candidate.toLowerCase(Locale.ROOT));
+        return candidate;
     }
 
     private String getColLetter(int col) {

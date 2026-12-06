@@ -66,6 +66,12 @@ public class LeaveController {
         return ResponseEntity.ok(leaveService.calendarLeaves(startDate, endDate));
     }
 
+    @GetMapping("/{id}/impact-preview")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<LeaveService.LeaveImpactPreviewResponse> impactPreview(@PathVariable("id") Long id) {
+        return ResponseEntity.ok(leaveService.previewImpact(id));
+    }
+
     @RequestMapping(value = "/{id}/approve", method = {RequestMethod.PUT, RequestMethod.POST})
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<LeaveResponse> approve(@PathVariable("id") Long id,

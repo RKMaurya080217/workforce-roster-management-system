@@ -1343,10 +1343,14 @@ async function renderExportCenterView() {
       ]
     },
     {
-      title: "Workforce Master Data",
-      desc: "Comprehensive employee records and workload analytics.",
+      title: "Workforce Master Data & Employee Analytics",
+      desc: "Comprehensive employee directories, scheduled hours, rest/fatigue compliance, and workload fairness reports.",
       reports: [
         { type: "EMPLOYEE_MASTER", title: "Employee Master Directory", icon: WRMS_ICONS.employees || "👥", desc: "Complete workforce directory with employee codes, emails, contact numbers, and status." },
+        { type: "CONSOLIDATED_EMPLOYEE_REPORT", title: "Consolidated Employee Analytics", icon: WRMS_ICONS.analytics || "📊", desc: "Multi-sheet consolidated report with summary, period hours, rest checks, leaves, and roster history." },
+        { type: "WORKLOAD_FAIRNESS", title: "Workload Fairness Report", icon: WRMS_ICONS.workload || "📈", desc: "Cross-employee workload distribution, shift balance, availability context, and fairness indicators." },
+        { type: "REST_HOURS_REPORT", title: "Rest Hours & Consecutive Workdays", icon: WRMS_ICONS.shifts || "⏱️", desc: "12h inter-shift rest compliance audit, overnight transitions, and consecutive working streaks." },
+        { type: "LEAVE_HOLIDAY_IMPACT", title: "Leave, Holiday & Workforce Impact", icon: WRMS_ICONS.holidays || "📆", desc: "Date-wise staff availability across approved leaves, pending leaves, weekly offs, and holidays." },
         { type: "WORKLOAD_REPORT", title: "Employee Workload Analytics", icon: WRMS_ICONS.workload || "📈", desc: "Duty hours, night shift counts, consecutive work days, and composite workload scores." }
       ]
     },
@@ -1419,25 +1423,50 @@ async function renderExportCenterView() {
                 </div>
                 <p style="font-size:0.84rem; color:var(--text-muted); line-height:1.4;">${r.desc}</p>
               </div>
-              <div class="export-actions">
-                <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'XLSX', this)" title="Download Excel Spreadsheet">
-                  ${WRMS_ICONS.fileExcel || '📊'}
-                  <span>Excel (.xlsx)</span>
-                </button>
-                <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'PDF', this)" title="Download PDF Document">
-                  ${WRMS_ICONS.filePdf || '📄'}
-                  <span>PDF</span>
-                </button>
-                <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'CSV', this)" title="Download CSV Dataset">
-                  ${WRMS_ICONS.fileCsv || '📑'}
-                  <span>CSV</span>
-                </button>
-                <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'PNG', this)" title="Download PNG Image">
-                  <span>🖼️ PNG</span>
-                </button>
-                <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'JPG', this)" title="Download JPG Image">
-                  <span>📷 JPG</span>
-                </button>
+              <div class="export-actions export-actions-paired">
+                <div class="export-format-pair">
+                  <button class="btn btn-outline-primary btn-xs export-view-btn" onclick="openExportPreviewModal('${r.type}', 'XLSX', this)" title="Preview Excel Spreadsheet">
+                    <span>👁️ View</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'XLSX', this)" title="Download Excel Spreadsheet">
+                    ${WRMS_ICONS.fileExcel || '📊'}
+                    <span>Excel (.xlsx)</span>
+                  </button>
+                </div>
+                <div class="export-format-pair">
+                  <button class="btn btn-outline-primary btn-xs export-view-btn" onclick="openExportPreviewModal('${r.type}', 'PDF', this)" title="Preview PDF Document">
+                    <span>👁️ View</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'PDF', this)" title="Download PDF Document">
+                    ${WRMS_ICONS.filePdf || '📄'}
+                    <span>PDF</span>
+                  </button>
+                </div>
+                <div class="export-format-pair">
+                  <button class="btn btn-outline-primary btn-xs export-view-btn" onclick="openExportPreviewModal('${r.type}', 'CSV', this)" title="Preview CSV Dataset">
+                    <span>👁️ View</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'CSV', this)" title="Download CSV Dataset">
+                    ${WRMS_ICONS.fileCsv || '📑'}
+                    <span>CSV</span>
+                  </button>
+                </div>
+                <div class="export-format-pair">
+                  <button class="btn btn-outline-primary btn-xs export-view-btn" onclick="openExportPreviewModal('${r.type}', 'PNG', this)" title="Preview PNG Image">
+                    <span>👁️ View</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'PNG', this)" title="Download PNG Image">
+                    <span>🖼️ PNG</span>
+                  </button>
+                </div>
+                <div class="export-format-pair">
+                  <button class="btn btn-outline-primary btn-xs export-view-btn" onclick="openExportPreviewModal('${r.type}', 'JPG', this)" title="Preview JPG Image">
+                    <span>👁️ View</span>
+                  </button>
+                  <button class="btn btn-secondary btn-sm export-btn" onclick="triggerDownload('${r.type}', 'JPG', this)" title="Download JPG Image">
+                    <span>📷 JPG</span>
+                  </button>
+                </div>
               </div>
             </div>
           `).join("")}
@@ -1445,6 +1474,347 @@ async function renderExportCenterView() {
       </div>
     `).join("")}
   `;
+}
+
+function escExportHtml(val) {
+  if (typeof escapeHTML === "function") return escapeHTML(val);
+  return String(val == null ? "" : val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildExportFilterQuery(reportType, format) {
+  const cycleId = document.getElementById("exportCycleSelect")?.value || "";
+  const startDate = document.getElementById("exportStartDate")?.value || "";
+  const endDate = document.getElementById("exportEndDate")?.value || "";
+  let query = `reportType=${encodeURIComponent(reportType)}&format=${encodeURIComponent(format)}`;
+  if (cycleId) query += `&cycleId=${encodeURIComponent(cycleId)}`;
+  if (startDate) query += `&startDate=${encodeURIComponent(startDate)}`;
+  if (endDate) query += `&endDate=${encodeURIComponent(endDate)}`;
+  return query;
+}
+
+function revokeActiveExportPreviewUrl() {
+  if (window._wrmsActivePreviewUrl) {
+    try { window.URL.revokeObjectURL(window._wrmsActivePreviewUrl); } catch (_) {}
+    window._wrmsActivePreviewUrl = null;
+  }
+}
+
+function ensureExportPreviewModal() {
+  let modal = document.getElementById("exportPreviewModal");
+  if (modal) return modal;
+  modal = document.createElement("div");
+  modal.id = "exportPreviewModal";
+  modal.className = "modal-backdrop hidden";
+  modal.innerHTML = `
+    <div class="modal-box export-preview-modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="exportPreviewTitle" style="margin:0;">Report Preview</h3>
+          <small id="exportPreviewMeta" class="text-muted"></small>
+        </div>
+        <button type="button" class="modal-close" id="exportPreviewCloseBtn" aria-label="Close Preview">&times;</button>
+      </div>
+      <div id="exportPreviewToolbar" class="export-preview-toolbar hidden"></div>
+      <div id="exportPreviewBody" class="modal-body export-preview-body"></div>
+      <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div id="exportPreviewNotice" style="font-size:0.82rem; color:var(--text-muted);"></div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="exportPreviewPrintBtn">🖨️ Print</button>
+          <button type="button" class="btn btn-primary btn-sm" id="exportPreviewDownloadBtn">⬇️ Download File</button>
+          <button type="button" class="btn btn-outline btn-sm" id="exportPreviewDoneBtn">Close</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  const closeFn = () => closeExportPreviewModal();
+  modal.querySelector("#exportPreviewCloseBtn").addEventListener("click", closeFn);
+  modal.querySelector("#exportPreviewDoneBtn").addEventListener("click", closeFn);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeFn();
+  });
+  window.addEventListener("beforeunload", revokeActiveExportPreviewUrl);
+  return modal;
+}
+
+function closeExportPreviewModal() {
+  revokeActiveExportPreviewUrl();
+  const modal = document.getElementById("exportPreviewModal");
+  if (!modal) return;
+  const body = document.getElementById("exportPreviewBody");
+  if (body) body.innerHTML = "";
+  modal.classList.add("hidden");
+  modal.style.display = "none";
+}
+
+async function openExportPreviewModal(reportType, format, btnEl) {
+  let originalBtnHtml = "";
+  if (btnEl) {
+    originalBtnHtml = btnEl.innerHTML;
+    btnEl.disabled = true;
+    btnEl.innerHTML = `<span class="spinner-border spinner-border-sm" style="display:inline-block;width:11px;height:11px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin 0.75s linear infinite;margin-right:4px;"></span> Loading`;
+  }
+
+  const fmtUpper = (format || "XLSX").toUpperCase();
+  const modal = ensureExportPreviewModal();
+  const titleEl = document.getElementById("exportPreviewTitle");
+  const metaEl = document.getElementById("exportPreviewMeta");
+  const toolbarEl = document.getElementById("exportPreviewToolbar");
+  const bodyEl = document.getElementById("exportPreviewBody");
+  const noticeEl = document.getElementById("exportPreviewNotice");
+  const printBtn = document.getElementById("exportPreviewPrintBtn");
+  const downloadBtn = document.getElementById("exportPreviewDownloadBtn");
+
+  revokeActiveExportPreviewUrl();
+  titleEl.textContent = `Preview: ${reportType} (${fmtUpper})`;
+  metaEl.textContent = "Loading live report preview without downloading...";
+  toolbarEl.innerHTML = "";
+  toolbarEl.classList.add("hidden");
+  noticeEl.textContent = "";
+  printBtn.classList.add("hidden");
+  bodyEl.innerHTML = `<div class="empty-state-box"><div class="spinner"></div><p>Generating preview...</p></div>`;
+  modal.classList.remove("hidden");
+  modal.style.display = "flex";
+
+  downloadBtn.onclick = () => triggerDownload(reportType, fmtUpper, downloadBtn);
+
+  try {
+    const query = buildExportFilterQuery(reportType, fmtUpper);
+    const headers = { "Authorization": `Bearer ${state.token}` };
+
+    if (fmtUpper === "PDF") {
+      const res = await fetch(`/api/admin/exports/preview?${query}`, { method: "GET", headers });
+      if (!res.ok) throw new Error(await extractFetchErrorMessage(res, fmtUpper));
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) throw new Error("Received empty PDF preview.");
+      const pdfUrl = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+      window._wrmsActivePreviewUrl = pdfUrl;
+
+      titleEl.textContent = `PDF Preview: ${reportType}`;
+      metaEl.textContent = `${(blob.size / 1024).toFixed(1)} KB • Multi-page PDF Viewer`;
+      noticeEl.textContent = "Viewing PDF in browser without saving to disk.";
+      printBtn.classList.remove("hidden");
+      printBtn.onclick = () => {
+        const frame = document.getElementById("exportPdfPreviewFrame");
+        if (frame && frame.contentWindow) {
+          try { frame.contentWindow.focus(); frame.contentWindow.print(); return; } catch (_) {}
+        }
+        window.open(pdfUrl, "_blank", "noopener");
+      };
+      bodyEl.innerHTML = `
+        <iframe id="exportPdfPreviewFrame" src="${pdfUrl}" title="PDF Preview" class="export-preview-pdf-frame"></iframe>
+      `;
+    } else if (fmtUpper === "PNG" || fmtUpper === "JPG" || fmtUpper === "JPEG") {
+      const res = await fetch(`/api/admin/exports/preview?${query}`, { method: "GET", headers });
+      if (!res.ok) throw new Error(await extractFetchErrorMessage(res, fmtUpper));
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) throw new Error(`Received empty ${fmtUpper} preview.`);
+      const imgUrl = window.URL.createObjectURL(blob);
+      window._wrmsActivePreviewUrl = imgUrl;
+
+      let zoomMode = "fit";
+      titleEl.textContent = `Image Preview: ${reportType} (${fmtUpper})`;
+      metaEl.textContent = `${(blob.size / 1024).toFixed(1)} KB`;
+      noticeEl.textContent = "Use Fit / Zoom controls to inspect wide schedules.";
+      printBtn.classList.remove("hidden");
+      printBtn.onclick = () => printPreviewBlobImage(imgUrl, titleEl.textContent);
+
+      toolbarEl.classList.remove("hidden");
+      toolbarEl.innerHTML = `
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-xs btn-primary" id="imgZoomFitBtn">Fit Screen</button>
+          <button type="button" class="btn btn-xs btn-secondary" id="imgZoom100Btn">Actual Size (100%)</button>
+          <button type="button" class="btn btn-xs btn-secondary" id="imgZoom150Btn">Zoom 150%</button>
+        </div>
+      `;
+      bodyEl.innerHTML = `
+        <div class="export-preview-image-stage">
+          <img id="exportPreviewImageEl" src="${imgUrl}" alt="${escExportHtml(reportType)} preview" class="export-preview-img fit-screen" />
+        </div>
+      `;
+      const imgEl = document.getElementById("exportPreviewImageEl");
+      const setZoom = (mode) => {
+        zoomMode = mode;
+        imgEl.classList.remove("fit-screen");
+        if (mode === "fit") {
+          imgEl.style.width = "";
+          imgEl.style.maxWidth = "100%";
+          imgEl.classList.add("fit-screen");
+        } else if (mode === "100") {
+          imgEl.style.maxWidth = "none";
+          imgEl.style.width = "auto";
+        } else if (mode === "150") {
+          imgEl.style.maxWidth = "none";
+          imgEl.style.width = `${Math.round((imgEl.naturalWidth || 900) * 1.5)}px`;
+        }
+        document.getElementById("imgZoomFitBtn").className = `btn btn-xs ${zoomMode === "fit" ? "btn-primary" : "btn-secondary"}`;
+        document.getElementById("imgZoom100Btn").className = `btn btn-xs ${zoomMode === "100" ? "btn-primary" : "btn-secondary"}`;
+        document.getElementById("imgZoom150Btn").className = `btn btn-xs ${zoomMode === "150" ? "btn-primary" : "btn-secondary"}`;
+      };
+      document.getElementById("imgZoomFitBtn").onclick = () => setZoom("fit");
+      document.getElementById("imgZoom100Btn").onclick = () => setZoom("100");
+      document.getElementById("imgZoom150Btn").onclick = () => setZoom("150");
+    } else {
+      const res = await fetch(`/api/admin/exports/preview-data?${query}`, { method: "GET", headers });
+      if (!res.ok) throw new Error(await extractFetchErrorMessage(res, fmtUpper));
+      const data = await res.json();
+      titleEl.textContent = data.title || `${reportType} (${fmtUpper})`;
+      metaEl.textContent = `${fmtUpper} Preview • ${data.totalRows ?? 0} row(s)`;
+
+      if (!data.previewSupported) {
+        bodyEl.innerHTML = `
+          <div class="empty-state-box">
+            <p>${escExportHtml(data.message || "Preview is not supported for this file format.")}</p>
+            <p class="text-muted">Click <strong>Download File</strong> below to save it locally.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const sheets = Array.isArray(data.sheets) ? data.sheets : [];
+      if (sheets.length === 0) {
+        bodyEl.innerHTML = `<div class="empty-state-box"><p>No preview rows returned.</p></div>`;
+        return;
+      }
+
+      let activeSheetIdx = 0;
+      let searchTerm = "";
+      if (data.truncated && data.message) {
+        noticeEl.textContent = data.message;
+      } else {
+        noticeEl.textContent = `Showing ${data.totalRows} row(s) matching exact ${fmtUpper} export output.`;
+      }
+
+      const renderSheetTable = () => {
+        const sheet = sheets[activeSheetIdx] || sheets[0];
+        const cols = Array.isArray(sheet.headers) ? sheet.headers : [];
+        const allRows = Array.isArray(sheet.rows) ? sheet.rows : [];
+        const filteredRows = searchTerm
+          ? allRows.filter(r => r.some(c => String(c || "").toLowerCase().includes(searchTerm)))
+          : allRows;
+
+        bodyEl.innerHTML = `
+          <div class="export-preview-table-wrap">
+            <table class="data-table export-preview-table">
+              <thead>
+                <tr>
+                  <th style="width:46px;">#</th>
+                  ${cols.map(c => `<th>${escExportHtml(c)}</th>`).join("")}
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredRows.length === 0
+                  ? `<tr><td colspan="${cols.length + 1}" class="text-center text-muted" style="padding:20px;">No matching rows.</td></tr>`
+                  : filteredRows.map((row, idx) => `
+                    <tr>
+                      <td class="text-muted">${idx + 1}</td>
+                      ${cols.map((_, ci) => `<td>${escExportHtml(row[ci] ?? "")}</td>`).join("")}
+                    </tr>
+                  `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+
+      toolbarEl.classList.remove("hidden");
+      toolbarEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; width:100%;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="exportPreviewSheetTabs">
+            ${sheets.map((s, idx) => `
+              <button type="button" class="btn btn-xs ${idx === 0 ? "btn-primary" : "btn-secondary"} export-sheet-tab-btn" data-sheet-idx="${idx}">
+                📄 ${escExportHtml(s.name || ("Sheet " + (idx + 1)))}
+              </button>
+            `).join("")}
+          </div>
+          <div>
+            <input type="text" id="exportPreviewSearchInput" class="form-control" placeholder="Filter preview rows..." style="font-size:0.82rem; padding:4px 10px; min-width:210px;" />
+          </div>
+        </div>
+      `;
+
+      toolbarEl.querySelectorAll(".export-sheet-tab-btn").forEach(tabBtn => {
+        tabBtn.addEventListener("click", () => {
+          activeSheetIdx = parseInt(tabBtn.dataset.sheetIdx || "0", 10);
+          toolbarEl.querySelectorAll(".export-sheet-tab-btn").forEach((b, i) => {
+            b.className = `btn btn-xs ${i === activeSheetIdx ? "btn-primary" : "btn-secondary"} export-sheet-tab-btn`;
+          });
+          renderSheetTable();
+        });
+      });
+
+      const searchInput = document.getElementById("exportPreviewSearchInput");
+      if (searchInput) {
+        searchInput.addEventListener("input", (e) => {
+          searchTerm = (e.target.value || "").trim().toLowerCase();
+          renderSheetTable();
+        });
+      }
+
+      printBtn.classList.remove("hidden");
+      printBtn.onclick = () => {
+        const tbl = bodyEl.querySelector(".export-preview-table-wrap");
+        printPreviewHtmlContent(titleEl.textContent, tbl ? tbl.innerHTML : bodyEl.innerHTML);
+      };
+
+      renderSheetTable();
+    }
+  } catch (err) {
+    metaEl.textContent = "Preview unavailable";
+    bodyEl.innerHTML = `
+      <div class="empty-state-box">
+        <p style="color:var(--danger, #dc2626); font-weight:600;">${escExportHtml(err.message || "Unable to load preview")}</p>
+        <p class="text-muted">You can still adjust filters or try downloading directly.</p>
+      </div>
+    `;
+  } finally {
+    if (btnEl && originalBtnHtml) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = originalBtnHtml;
+    }
+  }
+}
+
+async function extractFetchErrorMessage(res, format) {
+  let errMsg = `Unable to preview ${format} export (HTTP ${res.status}).`;
+  try {
+    const errJson = await res.json();
+    if (errJson.message) errMsg = errJson.message;
+    else if (errJson.error) errMsg = errJson.error;
+  } catch (_) {
+    try {
+      const txt = await res.text();
+      if (txt) errMsg = txt;
+    } catch (__) {}
+  }
+  return errMsg;
+}
+
+function printPreviewBlobImage(imgUrl, title) {
+  const w = window.open("", "_blank", "width=1100,height=780");
+  if (!w) {
+    toast("Pop-up blocked — please allow pop-ups or download the image.", "warning");
+    return;
+  }
+  w.document.write(`<!doctype html><html><head><title>${escExportHtml(title)}</title><style>body{margin:16px;font-family:sans-serif;text-align:center;}img{max-width:100%;height:auto;}</style></head><body><h3>${escExportHtml(title)}</h3><img src="${imgUrl}" onload="window.print()" /></body></html>`);
+  w.document.close();
+}
+
+function printPreviewHtmlContent(title, innerHtml) {
+  const w = window.open("", "_blank", "width=1100,height=780");
+  if (!w) {
+    toast("Pop-up blocked — please allow pop-ups or download the file.", "warning");
+    return;
+  }
+  w.document.write(`<!doctype html><html><head><title>${escExportHtml(title)}</title><style>body{font-family:Arial,sans-serif;margin:16px;font-size:12px;}h2{margin:0 0 12px 0;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}th{background:#f1f5f9;font-weight:700;}</style></head><body><h2>${escExportHtml(title)}</h2>${innerHtml}</body></html>`);
+  w.document.close();
+  w.focus();
+  w.print();
 }
 
 async function triggerDownload(reportType, format, btnEl) {
@@ -1459,14 +1829,7 @@ async function triggerDownload(reportType, format, btnEl) {
     toast(`Generating ${reportType} in ${format} format...`, "info");
     const token = state.token;
 
-    const cycleId = document.getElementById("exportCycleSelect")?.value || "";
-    const startDate = document.getElementById("exportStartDate")?.value || "";
-    const endDate = document.getElementById("exportEndDate")?.value || "";
-
-    let url = `/api/admin/exports/download?reportType=${encodeURIComponent(reportType)}&format=${encodeURIComponent(format)}`;
-    if (cycleId) url += `&cycleId=${encodeURIComponent(cycleId)}`;
-    if (startDate) url += `&startDate=${encodeURIComponent(startDate)}`;
-    if (endDate) url += `&endDate=${encodeURIComponent(endDate)}`;
+    const url = `/api/admin/exports/download?${buildExportFilterQuery(reportType, format)}`;
 
     const res = await fetch(url, {
       method: "GET",
@@ -3513,3 +3876,623 @@ window.viewVersionDetails = viewVersionDetails;
 window.renderRosterVersionsView = renderRosterVersionsView;
 window.confirmRestoreVersion = confirmRestoreVersion;
 window.compareVersionsByIds = compareVersionsByIds;
+
+// --- 8. EMPLOYEE REPORTS & ANALYTICS MODULE ---
+let _erFilterState = {
+  employeeId: "",
+  department: "",
+  periodType: "MONTHLY",
+  year: new Date().getFullYear(),
+  month: new Date().getMonth() + 1,
+  quarter: Math.floor(new Date().getMonth() / 3) + 1,
+  weekStart: "",
+  startDate: "",
+  endDate: "",
+  shiftType: "",
+  leaveStatus: "",
+  category: "COMPLETE_EMPLOYEE_REPORT",
+  activeTab: "summary"
+};
+
+function buildErQueryString(formatOverride = null) {
+  const f = _erFilterState;
+  const params = new URLSearchParams();
+  if (f.employeeId) params.set("employeeId", f.employeeId);
+  if (f.department) params.set("department", f.department);
+  params.set("periodType", f.periodType || "MONTHLY");
+  if (f.periodType === "MONTHLY" || f.periodType === "QUARTERLY" || f.periodType === "YEARLY") {
+    if (f.year) params.set("year", f.year);
+  }
+  if (f.periodType === "MONTHLY" && f.month) params.set("month", f.month);
+  if (f.periodType === "QUARTERLY" && f.quarter) params.set("quarter", f.quarter);
+  if (f.periodType === "WEEKLY" && f.weekStart) params.set("weekStart", f.weekStart);
+  if (f.periodType === "CUSTOM") {
+    if (f.startDate) params.set("startDate", f.startDate);
+    if (f.endDate) params.set("endDate", f.endDate);
+  }
+  if (f.shiftType) params.set("shiftType", f.shiftType);
+  if (f.leaveStatus) params.set("leaveStatus", f.leaveStatus);
+  params.set("category", f.category || "COMPLETE_EMPLOYEE_REPORT");
+  if (formatOverride) params.set("format", formatOverride);
+  return params.toString();
+}
+
+async function renderEmployeeReportsView() {
+  const container = dom.views.employeeReports;
+  if (!container) return;
+  container.innerHTML = `<div class="empty-state-box"><div class="spinner"></div><p>Loading Employee Reports & Analytics...</p></div>`;
+
+  try {
+    let employeesList = [];
+    try {
+      employeesList = await apiRequest("/api/admin/employees");
+    } catch (_) {
+      employeesList = state.employees || [];
+    }
+
+    const bundle = await apiRequest(`/api/admin/employee-reports/summary?${buildErQueryString()}`);
+    const period = bundle.period || {};
+    const totals = bundle.totals || {};
+    const depts = bundle.availableDepartments || [];
+    const summaries = bundle.employeeSummaries || [];
+    const periodRows = bundle.periodBreakdowns || [];
+    const shiftRows = bundle.shiftHistoryRows || [];
+    const restRows = bundle.restAnalysisRows || [];
+    const leaveRows = bundle.leaveHistoryRows || [];
+    const impactRows = bundle.dailyWorkforceImpactRows || [];
+    const rosterHistRows = bundle.rosterHistoryRows || [];
+    const valIssues = bundle.dataValidationIssues || [];
+
+    const categoryOpts = [
+      ["COMPLETE_EMPLOYEE_REPORT", "Complete Employee Report (All Sections)"],
+      ["ALL_EMPLOYEES_CONSOLIDATED", "All Employees Consolidated Report"],
+      ["EMPLOYEE_PROFILE", "Employee Profile Report"],
+      ["SHIFT_HISTORY", "Shift History Report"],
+      ["SCHEDULED_HOURS", "Scheduled Working Hours Report"],
+      ["ACTUAL_HOURS", "Actual Working Hours Report"],
+      ["SCHEDULED_VS_ACTUAL", "Scheduled vs Actual Hours Comparison"],
+      ["WEEKLY_OFF", "Weekly Off Report"],
+      ["HOLIDAY", "Holiday Report"],
+      ["LEAVE_HISTORY", "Leave History Report"],
+      ["ATTENDANCE", "Attendance Report"],
+      ["ROSTER_HISTORY", "Roster History & Changes Report"],
+      ["WORKLOAD_FAIRNESS", "Workload Fairness Report"],
+      ["REST_HOURS_CONSECUTIVE", "Rest Hours & Consecutive Workdays Report"],
+      ["LEAVE_HOLIDAY_WORKFORCE_IMPACT", "Leave, Holiday & Workforce Impact Report"],
+      ["MONTHLY_EMPLOYEE_SUMMARY", "Monthly Employee Summary"]
+    ];
+
+    const empOptions = `<option value="">All Active Employees</option>` +
+      (Array.isArray(employeesList) ? employeesList : []).map(e =>
+        `<option value="${e.id}" ${String(_erFilterState.employeeId) === String(e.id) ? "selected" : ""}>${escExportHtml(e.employeeCode)} — ${escExportHtml(e.firstName)} ${escExportHtml(e.lastName)}</option>`
+      ).join("");
+
+    const deptOptions = `<option value="">All Departments</option>` +
+      depts.map(d => `<option value="${escExportHtml(d)}" ${_erFilterState.department === d ? "selected" : ""}>${escExportHtml(d)}</option>`).join("");
+
+    const activeTab = _erFilterState.activeTab || "summary";
+
+    container.innerHTML = `
+      <div class="view-header-bar" style="flex-wrap:wrap; gap:12px;">
+        <div>
+          <h2>Employee Reports &amp; Analytics</h2>
+          <p class="text-muted">Work-history, scheduled hours vs attendance status, weekly offs, holidays, leaves, fairness &amp; fatigue checks (${escExportHtml(period.startDate || "-")} to ${escExportHtml(period.endDate || "-")})</p>
+        </div>
+        <div class="header-actions" style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${["XLSX", "PDF", "CSV", "PNG"].map(fmt => `
+            <div class="export-format-pair">
+              <button type="button" class="btn btn-outline-primary btn-xs export-view-btn" onclick="openEmployeeReportPreviewModal('${fmt}', this)">👁️ View</button>
+              <button type="button" class="btn btn-secondary btn-sm export-btn" onclick="downloadEmployeeReportFile('${fmt}', this)">⬇️ ${fmt}</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <!-- Filters Card -->
+      <div class="card" style="padding:16px 20px; margin-bottom:20px;">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap:12px; align-items:end;">
+          <div>
+            <label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Employee Scope</label>
+            <select id="erEmpSelect" class="form-control">${empOptions}</select>
+          </div>
+          <div>
+            <label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Department / Team</label>
+            <select id="erDeptSelect" class="form-control">${deptOptions}</select>
+          </div>
+          <div>
+            <label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Period Type</label>
+            <select id="erPeriodSelect" class="form-control">
+              ${["WEEKLY","MONTHLY","QUARTERLY","YEARLY","CUSTOM"].map(pt => `<option value="${pt}" ${_erFilterState.periodType === pt ? "selected" : ""}>${pt}</option>`).join("")}
+            </select>
+          </div>
+          <div id="erPeriodSubWrap">
+            ${renderErPeriodInputs()}
+          </div>
+          <div>
+            <label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Shift Filter</label>
+            <select id="erShiftSelect" class="form-control">
+              <option value="">All Shifts</option>
+              ${["MORNING","GENERAL","EVENING","NIGHT"].map(s => `<option value="${s}" ${_erFilterState.shiftType === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Leave Status Filter</label>
+            <select id="erLeaveStatusSelect" class="form-control">
+              <option value="">All Leave Statuses</option>
+              ${["APPROVED","PENDING","REJECTED","CANCELLED"].map(s => `<option value="${s}" ${_erFilterState.leaveStatus === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Report Category</label>
+            <select id="erCategorySelect" class="form-control">
+              ${categoryOpts.map(([val, lbl]) => `<option value="${val}" ${_erFilterState.category === val ? "selected" : ""}>${lbl}</option>`).join("")}
+            </select>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="erApplyBtn" style="flex:1;">Apply Filters</button>
+            <button type="button" class="btn btn-outline btn-sm" id="erResetBtn">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      ${!bundle.attendanceSourceAvailable ? `
+        <div class="alert-info-box" style="margin-bottom:18px; background:#f8fafc; border-color:#cbd5e1; color:#334155;">
+          <strong>Attendance Separation Notice:</strong> ${escExportHtml(bundle.attendanceNotice || "Actual attendance source is not recorded; Scheduled Working Hours and Actual Working Hours remain strictly separate.")}
+        </div>
+      ` : ""}
+
+      <!-- KPI Cards -->
+      <div class="metric-cards-grid" style="margin-bottom:20px;">
+        <div class="metric-card">
+          <div class="metric-icon" style="background:#e0f2fe; color:#0284c7;">⏱️</div>
+          <div class="metric-details">
+            <span class="metric-label">Total Scheduled Hours</span>
+            <strong class="metric-value">${escExportHtml(totals.scheduledHoursDisplay || "0h")}</strong>
+            <small class="text-muted">${totals.totalShifts || 0} assigned shift(s) across ${totals.employeesCount || 0} staff</small>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-icon" style="background:#f1f5f9; color:#475569;">📋</div>
+          <div class="metric-details">
+            <span class="metric-label">Actual Working Hours</span>
+            <strong class="metric-value" style="font-size:1.1rem;">${escExportHtml(totals.actualHoursDisplay || "Not Recorded")}</strong>
+            <small class="text-muted">Diff: ${escExportHtml(totals.varianceDisplay || "Not Recorded")}</small>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-icon" style="background:#fef3c7; color:#b45309;">📅</div>
+          <div class="metric-details">
+            <span class="metric-label">Offs &amp; Holidays</span>
+            <strong class="metric-value">${totals.weeklyOffs || 0} OFF • ${totals.holidayOffs || 0} Hol</strong>
+            <small class="text-muted">Holiday Worked: ${totals.holidayWorked || 0}</small>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-icon" style="background:${(totals.restViolationsCount || 0) > 0 ? '#fee2e2' : '#dcfce7'}; color:${(totals.restViolationsCount || 0) > 0 ? '#dc2626' : '#16a34a'};">🛡️</div>
+          <div class="metric-details">
+            <span class="metric-label">Leaves &amp; Compliance</span>
+            <strong class="metric-value">${totals.approvedLeaveDays || 0}d Leave • ${totals.restViolationsCount || 0} Rest Alert(s)</strong>
+            <small class="text-muted">Validation Notices: ${totals.validationIssuesCount || 0}</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="er-tabs-bar" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;">
+        ${[
+          ["summary", `Summary & Profile (${summaries.length})`],
+          ["period", `Weekly / Monthly / Yearly (${periodRows.length})`],
+          ["shifts", `Shift & Hours History (${shiftRows.length})`],
+          ["fairness", `Workload Fairness (${summaries.length})`],
+          ["rest", `Rest & Consecutive Days (${restRows.length})`],
+          ["leaves", `Leaves & Daily Impact (${leaveRows.length} / ${impactRows.length})`],
+          ["history", `Roster & Data Audit (${rosterHistRows.length} / ${valIssues.length})`]
+        ].map(([k, lbl]) => `
+          <button type="button" class="btn btn-sm ${activeTab === k ? "btn-primary" : "btn-secondary"} er-subtab-btn" data-er-tab="${k}">${lbl}</button>
+        `).join("")}
+      </div>
+
+      <div class="card" id="erTabBody" style="padding:16px;">
+        ${renderErTabBody(activeTab, bundle)}
+      </div>
+    `;
+
+    document.getElementById("erPeriodSelect")?.addEventListener("change", (e) => {
+      _erFilterState.periodType = e.target.value;
+      const subWrap = document.getElementById("erPeriodSubWrap");
+      if (subWrap) subWrap.innerHTML = renderErPeriodInputs();
+    });
+
+    document.getElementById("erApplyBtn")?.addEventListener("click", () => {
+      syncErFiltersFromDom();
+      renderEmployeeReportsView();
+    });
+
+    document.getElementById("erResetBtn")?.addEventListener("click", () => {
+      _erFilterState = {
+        employeeId: "", department: "", periodType: "MONTHLY",
+        year: new Date().getFullYear(), month: new Date().getMonth() + 1,
+        quarter: Math.floor(new Date().getMonth() / 3) + 1, weekStart: "",
+        startDate: "", endDate: "", shiftType: "", leaveStatus: "",
+        category: "COMPLETE_EMPLOYEE_REPORT", activeTab: "summary"
+      };
+      renderEmployeeReportsView();
+    });
+
+    container.querySelectorAll(".er-subtab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        _erFilterState.activeTab = btn.getAttribute("data-er-tab");
+        container.querySelectorAll(".er-subtab-btn").forEach(b => {
+          b.className = `btn btn-sm ${b === btn ? "btn-primary" : "btn-secondary"} er-subtab-btn`;
+        });
+        const body = document.getElementById("erTabBody");
+        if (body) body.innerHTML = renderErTabBody(_erFilterState.activeTab, bundle);
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state-box"><p style="color:#dc2626;font-weight:600;">${escExportHtml(err.message || "Failed to load Employee Reports & Analytics")}</p></div>`;
+  }
+}
+
+function renderErPeriodInputs() {
+  const f = _erFilterState;
+  if (f.periodType === "WEEKLY") {
+    return `<label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Week Anchor Date</label>
+      <input type="date" id="erWeekStartInput" class="form-control" value="${escExportHtml(f.weekStart || "")}" />`;
+  }
+  if (f.periodType === "CUSTOM") {
+    return `<div style="display:flex;gap:6px;">
+      <div style="flex:1;"><label style="display:block;font-size:0.72rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Start</label><input type="date" id="erStartDateInput" class="form-control" value="${escExportHtml(f.startDate || "")}" /></div>
+      <div style="flex:1;"><label style="display:block;font-size:0.72rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">End</label><input type="date" id="erEndDateInput" class="form-control" value="${escExportHtml(f.endDate || "")}" /></div>
+    </div>`;
+  }
+  if (f.periodType === "YEARLY") {
+    return `<label style="display:block;font-size:0.76rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Year</label>
+      <input type="number" id="erYearInput" class="form-control" min="2020" max="2035" value="${f.year}" />`;
+  }
+  if (f.periodType === "QUARTERLY") {
+    return `<div style="display:flex;gap:6px;">
+      <div style="flex:1;"><label style="display:block;font-size:0.72rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Year</label><input type="number" id="erYearInput" class="form-control" min="2020" max="2035" value="${f.year}" /></div>
+      <div style="flex:1;"><label style="display:block;font-size:0.72rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Quarter</label><select id="erQuarterInput" class="form-control">${[1,2,3,4].map(q => `<option value="${q}" ${Number(f.quarter) === q ? "selected" : ""}>Q${q}</option>`).join("")}</select></div>
+    </div>`;
+  }
+  return `<div style="display:flex;gap:6px;">
+    <div style="flex:1;"><label style="display:block;font-size:0.72rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Year</label><input type="number" id="erYearInput" class="form-control" min="2020" max="2035" value="${f.year}" /></div>
+    <div style="flex:1;"><label style="display:block;font-size:0.72rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Month</label><select id="erMonthInput" class="form-control">${Array.from({length:12}, (_,i)=>i+1).map(m => `<option value="${m}" ${Number(f.month) === m ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+  </div>`;
+}
+
+function syncErFiltersFromDom() {
+  _erFilterState.employeeId = document.getElementById("erEmpSelect")?.value || "";
+  _erFilterState.department = document.getElementById("erDeptSelect")?.value || "";
+  _erFilterState.periodType = document.getElementById("erPeriodSelect")?.value || "MONTHLY";
+  _erFilterState.year = Number(document.getElementById("erYearInput")?.value || new Date().getFullYear());
+  _erFilterState.month = Number(document.getElementById("erMonthInput")?.value || (new Date().getMonth() + 1));
+  _erFilterState.quarter = Number(document.getElementById("erQuarterInput")?.value || 1);
+  _erFilterState.weekStart = document.getElementById("erWeekStartInput")?.value || "";
+  _erFilterState.startDate = document.getElementById("erStartDateInput")?.value || "";
+  _erFilterState.endDate = document.getElementById("erEndDateInput")?.value || "";
+  _erFilterState.shiftType = document.getElementById("erShiftSelect")?.value || "";
+  _erFilterState.leaveStatus = document.getElementById("erLeaveStatusSelect")?.value || "";
+  _erFilterState.category = document.getElementById("erCategorySelect")?.value || "COMPLETE_EMPLOYEE_REPORT";
+}
+
+function renderErTabBody(tab, bundle) {
+  const summaries = bundle.employeeSummaries || [];
+  if (tab === "summary") {
+    return `<div class="table-wrap"><table class="data-table"><thead><tr>
+      <th>Employee</th><th>Dept / Status</th><th>Email / Mobile</th><th>Joined</th>
+      <th>M / G / E / N</th><th>Total Shifts</th><th>Scheduled Hrs</th><th>Actual Hrs</th>
+      <th>OFF / Hol / Hol-Work</th><th>Leaves (App / Pend / Rej)</th><th>Pref Match</th>
+    </tr></thead><tbody>
+      ${summaries.length === 0 ? `<tr><td colspan="11" class="text-center text-muted">No employee records match filters.</td></tr>` :
+        summaries.map(e => `<tr>
+          <td><strong>${escExportHtml(e.employeeName)}</strong><div class="text-muted"><small>${escExportHtml(e.employeeCode)}</small></div></td>
+          <td>${escExportHtml(e.department)}<div class="text-muted"><small>${escExportHtml(e.employmentStatus)}</small></div></td>
+          <td><small>${escExportHtml(e.email || "-")}</small><div class="text-muted"><small>${escExportHtml(e.mobileNumber || "-")}</small></div></td>
+          <td>${escExportHtml(e.joiningDate || "-")}</td>
+          <td>${e.morningShifts} / ${e.generalShifts} / ${e.eveningShifts} / ${e.nightShifts}</td>
+          <td><strong>${e.totalShifts}</strong></td>
+          <td><strong>${escExportHtml(e.scheduledHoursDisplay)}</strong></td>
+          <td><span class="badge general">${escExportHtml(e.actualHoursDisplay)}</span></td>
+          <td>${e.weeklyOffs} / ${e.holidayOffs} / ${e.holidayWorked}</td>
+          <td><strong>${e.approvedLeaveDays}d</strong> (${e.pendingLeaveApplications}P / ${e.rejectedLeaveApplications}R)</td>
+          <td>${e.preferenceSatisfactionPct}%${e.unwantedShiftCount > 0 ? `<div style="color:#dc2626;"><small>${e.unwantedShiftCount} unwanted</small></div>` : ""}</td>
+        </tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  if (tab === "period") {
+    const rows = bundle.periodBreakdowns || [];
+    return `<div class="table-wrap"><table class="data-table"><thead><tr>
+      <th>Granularity</th><th>Period</th><th>Date Range</th><th>M / G / E / N</th><th>Total Shifts</th><th>Scheduled Hrs</th><th>Actual Hrs</th><th>OFFs</th><th>Holidays</th><th>Hol Worked</th><th>Leave Days</th>
+    </tr></thead><tbody>
+      ${rows.length === 0 ? `<tr><td colspan="11" class="text-center text-muted">No period data available.</td></tr>` :
+        rows.map(p => `<tr>
+          <td><span class="badge morning">${escExportHtml(p.granularity)}</span></td>
+          <td><strong>${escExportHtml(p.periodKey)}</strong></td>
+          <td>${escExportHtml(p.dateRange)}</td>
+          <td>${p.morningShifts} / ${p.generalShifts} / ${p.eveningShifts} / ${p.nightShifts}</td>
+          <td><strong>${p.totalShifts}</strong></td>
+          <td><strong>${escExportHtml(p.scheduledHoursDisplay)}</strong></td>
+          <td>${escExportHtml(p.actualHoursDisplay)}</td>
+          <td>${p.weeklyOffs}</td>
+          <td>${p.holidayOffs}</td>
+          <td>${p.holidayWorked}</td>
+          <td>${p.approvedLeaveDays}</td>
+        </tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  if (tab === "shifts") {
+    const rows = (bundle.shiftHistoryRows || []).slice(0, 400);
+    return `<div class="table-wrap"><table class="data-table"><thead><tr>
+      <th>Date</th><th>Employee</th><th>Shift</th><th>Timing</th><th>Scheduled Hrs</th><th>Actual Status</th><th>Classification</th><th>Cycle Status</th><th>Preference</th><th>Reason</th>
+    </tr></thead><tbody>
+      ${rows.length === 0 ? `<tr><td colspan="10" class="text-center text-muted">No shift records found.</td></tr>` :
+        rows.map(r => `<tr>
+          <td style="white-space:nowrap;">${escExportHtml(r.date)} (${escExportHtml(r.dayOfWeek)})</td>
+          <td><strong>${escExportHtml(r.employeeName)}</strong> <small class="text-muted">${escExportHtml(r.employeeCode)}</small></td>
+          <td><span class="badge ${formatShiftBadgeClass(r.shiftType)}">${escExportHtml(r.shiftType)}</span></td>
+          <td><small>${escExportHtml(r.timingDisplay)}</small></td>
+          <td><strong>${escExportHtml(r.scheduledHoursDisplay)}</strong></td>
+          <td><small>${escExportHtml(r.actualHoursStatus)}</small></td>
+          <td>${escExportHtml(r.classification)}</td>
+          <td>${escExportHtml(r.cycleStatus)}</td>
+          <td>${r.unwantedShift ? `<span style="color:#dc2626;font-weight:700;">UNWANTED</span>` : escExportHtml(r.preferenceStatus)}</td>
+          <td><small>${escExportHtml(r.reason || "-")}</small></td>
+        </tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  if (tab === "fairness") {
+    return `<div class="table-wrap"><table class="data-table"><thead><tr>
+      <th>Employee</th><th>Total Shifts</th><th>M / G / E / N</th><th>Scheduled Hrs</th><th>Actual Hrs</th><th>OFFs</th><th>Hol Worked</th><th>Max Consec</th><th>Score</th><th>Distribution</th><th>Availability Context</th>
+    </tr></thead><tbody>
+      ${summaries.map(e => `<tr>
+        <td><strong>${escExportHtml(e.employeeName)}</strong> <small class="text-muted">${escExportHtml(e.employeeCode)}</small></td>
+        <td><strong>${e.totalShifts}</strong></td>
+        <td>${e.morningShifts} / ${e.generalShifts} / ${e.eveningShifts} / ${e.nightShifts}</td>
+        <td>${escExportHtml(e.scheduledHoursDisplay)}</td>
+        <td>${escExportHtml(e.actualHoursDisplay)}</td>
+        <td>${e.weeklyOffs}</td>
+        <td>${e.holidayWorked}</td>
+        <td>${e.maxConsecutiveWorkDays}d</td>
+        <td><strong>${e.workloadScore}</strong></td>
+        <td><span class="badge ${e.fairnessBand === "ABOVE_AVERAGE_LOAD" ? "evening" : "general"}">${escExportHtml(e.fairnessBand)}</span></td>
+        <td><small>${escExportHtml(e.fairnessContextNote)}</small></td>
+      </tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  if (tab === "rest") {
+    const rows = bundle.restAnalysisRows || [];
+    return `<div class="table-wrap"><table class="data-table"><thead><tr>
+      <th>Date</th><th>Employee</th><th>Prev Shift</th><th>Current Shift</th><th>Rest Hours</th><th>Consecutive</th><th>Status</th><th>Detail</th>
+    </tr></thead><tbody>
+      ${rows.length === 0 ? `<tr><td colspan="8" class="text-center text-muted">Zero rest-hour or fatigue violations in the selected period.</td></tr>` :
+        rows.map(r => `<tr>
+          <td>${escExportHtml(r.date)}</td>
+          <td><strong>${escExportHtml(r.employeeName)}</strong></td>
+          <td>${escExportHtml(r.previousShift)} <small class="text-muted">${escExportHtml(r.previousTiming)}</small></td>
+          <td>${escExportHtml(r.currentShift)} <small class="text-muted">${escExportHtml(r.currentTiming)}</small></td>
+          <td><strong>${r.restHours != null ? r.restHours + "h" : "-"}</strong></td>
+          <td>${r.consecutiveWorkDays}d</td>
+          <td><span class="badge ${r.statusLabel === "COMPLIANT" ? "general" : "night"}">${escExportHtml(r.statusLabel)}</span></td>
+          <td><small>${escExportHtml(r.detail)}</small></td>
+        </tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  if (tab === "leaves") {
+    const lr = bundle.leaveHistoryRows || [];
+    const ir = bundle.dailyWorkforceImpactRows || [];
+    return `
+      <h4 style="margin:0 0 8px 0;">Leave Applications History (${lr.length})</h4>
+      <div class="table-wrap" style="margin-bottom:18px;"><table class="data-table"><thead><tr>
+        <th>ID</th><th>Employee</th><th>Range</th><th>Days</th><th>Status</th><th>Reason</th><th>Submitted</th><th>Reviewed</th>
+      </tr></thead><tbody>
+        ${lr.length === 0 ? `<tr><td colspan="8" class="text-center text-muted">No leave requests in this period.</td></tr>` :
+          lr.map(l => `<tr>
+            <td>#${l.leaveId}</td>
+            <td><strong>${escExportHtml(l.employeeName)}</strong></td>
+            <td>${escExportHtml(l.startDate)} → ${escExportHtml(l.endDate)}</td>
+            <td>${l.daysCount}</td>
+            <td><span class="status-pill ${String(l.status).toLowerCase()}">${escExportHtml(l.status)}</span></td>
+            <td><small>${escExportHtml(l.reason || "-")}</small></td>
+            <td><small>${escExportHtml(l.requestedAt)}</small></td>
+            <td><small>${escExportHtml(l.reviewedAt)}</small></td>
+          </tr>`).join("")}
+      </tbody></table></div>
+      <h4 style="margin:0 0 8px 0;">Daily Workforce Impact Matrix (${ir.length} days)</h4>
+      <div class="table-wrap"><table class="data-table"><thead><tr>
+        <th>Date</th><th>Holiday</th><th>App Leave</th><th>Pend Leave</th><th>OFF</th><th>Hol Off</th><th>Hol Work</th><th>M / G / E / N</th><th>Unassigned</th><th>Status</th>
+      </tr></thead><tbody>
+        ${ir.map(d => `<tr>
+          <td>${escExportHtml(d.date)} (${escExportHtml(d.dayOfWeek)})</td>
+          <td><small>${escExportHtml(d.holidayName)}</small></td>
+          <td>${d.approvedLeaveCount}</td>
+          <td>${d.pendingLeaveCount}</td>
+          <td>${d.weeklyOffCount}</td>
+          <td>${d.holidayOffCount}</td>
+          <td>${d.holidayWorkedCount}</td>
+          <td>${d.morningAssigned} / ${d.generalAssigned} / ${d.eveningAssigned} / ${d.nightAssigned}</td>
+          <td>${d.availableUnassignedCount}</td>
+          <td><span class="badge ${d.staffingStatus === "STAFFED" ? "general" : "evening"}">${escExportHtml(d.staffingStatus)}</span></td>
+        </tr>`).join("")}
+      </tbody></table></div>`;
+  }
+  const rh = bundle.rosterHistoryRows || [];
+  const vi = bundle.dataValidationIssues || [];
+  return `
+    <h4 style="margin:0 0 8px 0;">Roster Change &amp; Version History (${rh.length})</h4>
+    <div class="table-wrap" style="margin-bottom:18px;"><table class="data-table"><thead><tr>
+      <th>Date</th><th>Employee</th><th>Cycle / Ver</th><th>Original</th><th>Revised</th><th>Changed At</th><th>Reason</th>
+    </tr></thead><tbody>
+      ${rh.length === 0 ? `<tr><td colspan="7" class="text-center text-muted">No roster modifications recorded in this period.</td></tr>` :
+        rh.map(r => `<tr>
+          <td>${escExportHtml(r.rosterDate || "-")}</td>
+          <td><strong>${escExportHtml(r.employeeName)}</strong></td>
+          <td>#${r.cycleId || "-"} (${escExportHtml(r.versionLabel)})</td>
+          <td>${escExportHtml(r.originalShift)}</td>
+          <td><strong>${escExportHtml(r.revisedShift)}</strong></td>
+          <td><small>${escExportHtml(r.changedAt)}</small></td>
+          <td><small>${escExportHtml(r.changeReason)}</small></td>
+        </tr>`).join("")}
+    </tbody></table></div>
+    <h4 style="margin:0 0 8px 0;">Data Accuracy &amp; Missing Record Checks (${vi.length})</h4>
+    <div class="table-wrap"><table class="data-table"><thead><tr>
+      <th>Category</th><th>Severity</th><th>Date</th><th>Employee</th><th>Description</th>
+    </tr></thead><tbody>
+      ${vi.length === 0 ? `<tr><td colspan="5" class="text-center text-muted">Zero data anomalies detected.</td></tr>` :
+        vi.map(v => `<tr>
+          <td><strong>${escExportHtml(v.category)}</strong></td>
+          <td><span class="badge ${v.severity === "CRITICAL" ? "night" : "evening"}">${escExportHtml(v.severity)}</span></td>
+          <td>${escExportHtml(v.date || "-")}</td>
+          <td>${escExportHtml(v.employeeName || "-")}</td>
+          <td><small>${escExportHtml(v.description)}</small></td>
+        </tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+async function openEmployeeReportPreviewModal(format, btnEl) {
+  syncErFiltersFromDom();
+  const qs = buildErQueryString(format);
+  await openCustomPreviewModal(
+    `/api/admin/employee-reports/preview?${qs}`,
+    `/api/admin/employee-reports/preview-data?${qs}`,
+    () => downloadEmployeeReportFile(format, null),
+    `Employee Report (${_erFilterState.category})`,
+    format,
+    btnEl
+  );
+}
+
+async function downloadEmployeeReportFile(format, btnEl) {
+  syncErFiltersFromDom();
+  let originalHtml = "";
+  if (btnEl) {
+    originalHtml = btnEl.innerHTML;
+    btnEl.disabled = true;
+  }
+  try {
+    toast(`Generating ${_erFilterState.category} in ${format}...`, "info");
+    const res = await fetch(`/api/admin/employee-reports/export?${buildErQueryString(format)}`, {
+      headers: { "Authorization": `Bearer ${state.token}` }
+    });
+    if (!res.ok) throw new Error(await extractFetchErrorMessage(res, format));
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const ext = format.toLowerCase() === "jpeg" ? "jpg" : format.toLowerCase();
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `wrms_${_erFilterState.category.toLowerCase()}_${new Date().toISOString().split("T")[0]}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+    toast(`Downloaded report (${(blob.size / 1024).toFixed(1)} KB)`, "success");
+  } catch (err) {
+    toast(err.message || "Failed to download report", "warning");
+  } finally {
+    if (btnEl && originalHtml) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = originalHtml;
+    }
+  }
+}
+
+async function openCustomPreviewModal(previewUrl, previewDataUrl, onDownloadFn, reportTitle, format, btnEl) {
+  let originalBtnHtml = "";
+  if (btnEl) {
+    originalBtnHtml = btnEl.innerHTML;
+    btnEl.disabled = true;
+  }
+  const fmtUpper = (format || "XLSX").toUpperCase();
+  const modal = ensureExportPreviewModal();
+  const titleEl = document.getElementById("exportPreviewTitle");
+  const metaEl = document.getElementById("exportPreviewMeta");
+  const toolbarEl = document.getElementById("exportPreviewToolbar");
+  const bodyEl = document.getElementById("exportPreviewBody");
+  const noticeEl = document.getElementById("exportPreviewNotice");
+  const printBtn = document.getElementById("exportPreviewPrintBtn");
+  const downloadBtn = document.getElementById("exportPreviewDownloadBtn");
+
+  revokeActiveExportPreviewUrl();
+  titleEl.textContent = `Preview: ${reportTitle} (${fmtUpper})`;
+  metaEl.textContent = "Loading preview without downloading...";
+  toolbarEl.innerHTML = "";
+  toolbarEl.classList.add("hidden");
+  noticeEl.textContent = "";
+  printBtn.classList.add("hidden");
+  bodyEl.innerHTML = `<div class="empty-state-box"><div class="spinner"></div><p>Rendering preview...</p></div>`;
+  modal.classList.remove("hidden");
+  modal.style.display = "flex";
+  downloadBtn.onclick = onDownloadFn;
+
+  try {
+    const headers = { "Authorization": `Bearer ${state.token}` };
+    if (fmtUpper === "PDF") {
+      const res = await fetch(previewUrl, { headers });
+      if (!res.ok) throw new Error(await extractFetchErrorMessage(res, fmtUpper));
+      const blob = await res.blob();
+      const pdfUrl = window.URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+      window._wrmsActivePreviewUrl = pdfUrl;
+      metaEl.textContent = `${(blob.size / 1024).toFixed(1)} KB • Multi-page PDF`;
+      printBtn.classList.remove("hidden");
+      printBtn.onclick = () => {
+        const frame = document.getElementById("exportPdfPreviewFrame");
+        if (frame?.contentWindow) { frame.contentWindow.focus(); frame.contentWindow.print(); return; }
+        window.open(pdfUrl, "_blank", "noopener");
+      };
+      bodyEl.innerHTML = `<iframe id="exportPdfPreviewFrame" src="${pdfUrl}" title="PDF Preview" class="export-preview-pdf-frame"></iframe>`;
+    } else if (fmtUpper === "PNG" || fmtUpper === "JPG" || fmtUpper === "JPEG") {
+      const res = await fetch(previewUrl, { headers });
+      if (!res.ok) throw new Error(await extractFetchErrorMessage(res, fmtUpper));
+      const blob = await res.blob();
+      const imgUrl = window.URL.createObjectURL(blob);
+      window._wrmsActivePreviewUrl = imgUrl;
+      metaEl.textContent = `${(blob.size / 1024).toFixed(1)} KB`;
+      printBtn.classList.remove("hidden");
+      printBtn.onclick = () => printPreviewBlobImage(imgUrl, titleEl.textContent);
+      bodyEl.innerHTML = `<div class="export-preview-image-stage"><img src="${imgUrl}" class="export-preview-img fit-screen" /></div>`;
+    } else {
+      const res = await fetch(previewDataUrl, { headers });
+      if (!res.ok) throw new Error(await extractFetchErrorMessage(res, fmtUpper));
+      const data = await res.json();
+      titleEl.textContent = data.title || reportTitle;
+      const sheets = Array.isArray(data.sheets) ? data.sheets : [];
+      metaEl.textContent = `${fmtUpper} Preview • ${sheets.length} Sheet(s) • ${data.totalRows ?? 0} total row(s)`;
+      noticeEl.textContent = data.message || `Showing ${data.totalRows} row(s) matching exact download.`;
+      if (!sheets.length) {
+        bodyEl.innerHTML = `<div class="empty-state-box"><p>No rows match the selected filters.</p></div>`;
+        return;
+      }
+      let activeIdx = 0;
+      const renderTbl = () => {
+        const sh = sheets[activeIdx] || sheets[0];
+        const cols = sh.headers || [];
+        const rows = sh.rows || [];
+        bodyEl.innerHTML = `<div class="export-preview-table-wrap"><table class="data-table export-preview-table"><thead><tr><th>#</th>${cols.map(c => `<th>${escExportHtml(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td>${cols.map((_, ci) => `<td>${escExportHtml(r[ci] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      };
+      toolbarEl.classList.remove("hidden");
+      toolbarEl.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;">${sheets.map((s, idx) => `<button type="button" class="btn btn-xs ${idx === 0 ? "btn-primary" : "btn-secondary"} er-prev-sheet" data-idx="${idx}">📄 ${escExportHtml(s.name)}</button>`).join("")}</div>`;
+      toolbarEl.querySelectorAll(".er-prev-sheet").forEach(b => {
+        b.onclick = () => {
+          activeIdx = Number(b.getAttribute("data-idx") || 0);
+          toolbarEl.querySelectorAll(".er-prev-sheet").forEach((x, i) => x.className = `btn btn-xs ${i === activeIdx ? "btn-primary" : "btn-secondary"} er-prev-sheet`);
+          renderTbl();
+        };
+      });
+      printBtn.classList.remove("hidden");
+      printBtn.onclick = () => printPreviewHtmlContent(titleEl.textContent, bodyEl.innerHTML);
+      renderTbl();
+    }
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="empty-state-box"><p style="color:#dc2626;">${escExportHtml(err.message)}</p></div>`;
+  } finally {
+    if (btnEl && originalBtnHtml) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = originalBtnHtml;
+    }
+  }
+}
+
+window.renderEmployeeReportsView = renderEmployeeReportsView;
+window.openEmployeeReportPreviewModal = openEmployeeReportPreviewModal;
+window.downloadEmployeeReportFile = downloadEmployeeReportFile;

@@ -210,6 +210,13 @@ public class RosterController {
     @PostMapping(value = "/cycle/{id}/email/retry", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<List<EmailDeliveryLogResponse>> retryEmail(@PathVariable("id") Long id) {
+        RosterCycleResponse cycleResponse = rosterService.cycle(id);
+        if (cycleResponse.status() != RosterStatus.PUBLISHED
+                && cycleResponse.status() != RosterStatus.FINAL
+                && cycleResponse.status() != RosterStatus.LOCKED) {
+            throw new BusinessException("Cannot retry roster emails: Cycle #" + id + " is in "
+                    + cycleResponse.status() + " status. Emails can ONLY be sent or retried after the roster is Finalized & Published.");
+        }
         return ResponseEntity.ok(rosterEmailService.retryFailedEmails(id));
     }
 

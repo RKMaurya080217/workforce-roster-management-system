@@ -37,9 +37,13 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -241,6 +245,13 @@ public class RosterEmailService {
         return results;
     }
 
+    private static final java.util.regex.Pattern VALID_EMAIL_PATTERN =
+            java.util.regex.Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+
+    private static boolean isValidEmail(String email) {
+        return email != null && !email.isBlank() && VALID_EMAIL_PATTERN.matcher(email.trim()).matches();
+    }
+
     @Transactional
     public List<EmailDeliveryLogResponse> retryFailedEmails(Long cycleId) {
         RosterCycle cycle = cycleRepository.findById(cycleId).orElse(null);
@@ -248,14 +259,53 @@ public class RosterEmailService {
             log.warn("Cannot retry emails: cycle #{} not found", cycleId);
             return List.of();
         }
+        if (cycle.getStatus() == com.weeklyroster.entity.RosterStatus.DRAFT) {
+            throw new com.weeklyroster.exception.BusinessException(
+                    "Cannot retry roster emails: Cycle #" + cycleId + " is in "
+                            + cycle.getStatus() + " status. Publish or finalize the roster first.");
+        }
 
         List<EmailDeliveryLog> failedLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.FAILED);
-        if (failedLogs.isEmpty()) {
+        if (failedLogs == null || failedLogs.isEmpty()) {
             log.info("No failed email delivery logs found for cycle #{}", cycleId);
             return List.of();
         }
 
-        log.info("Retrying {} failed email deliveries for cycle #{}...", failedLogs.size(), cycleId);
+        List<EmailDeliveryLog> sentLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
+        Map<Long, Set<EmailType>> alreadySentByEmp = new HashMap<>();
+        if (sentLogs != null) {
+            for (EmailDeliveryLog s : sentLogs) {
+                if (s.getEmployee() != null && s.getEmailType() != null) {
+                    alreadySentByEmp.computeIfAbsent(s.getEmployee().getId(), k -> new HashSet<>()).add(s.getEmailType());
+                }
+            }
+        }
+
+        // Deduplicate per active employee and exclude recipients who have already succeeded for that email type
+        Map<Long, EmailDeliveryLog> uniqueFailedByEmp = new LinkedHashMap<>();
+        for (EmailDeliveryLog failedLog : failedLogs) {
+            Employee emp = failedLog.getEmployee();
+            if (emp == null || !emp.isActive()) {
+                continue;
+            }
+            EmailType effectiveType = failedLog.getEmailType() != null
+                    ? failedLog.getEmailType()
+                    : resolveEmailType(cycle, failedLog.getMode());
+            Set<EmailType> sentTypes = alreadySentByEmp.getOrDefault(emp.getId(), Set.of());
+            boolean alreadySent = sentTypes.contains(effectiveType)
+                    || (effectiveType == EmailType.FINAL_ROSTER && sentTypes.contains(EmailType.WEEKLY_ROSTER_DISTRIBUTION));
+            if (alreadySent) {
+                continue;
+            }
+            uniqueFailedByEmp.putIfAbsent(emp.getId(), failedLog);
+        }
+
+        if (uniqueFailedByEmp.isEmpty()) {
+            log.info("All previously failed recipients for cycle #{} have already succeeded or are inactive.", cycleId);
+            return List.of();
+        }
+
+        log.info("Retrying {} unique failed email recipient(s) for cycle #{}...", uniqueFailedByEmp.size(), cycleId);
         List<Shift> shifts = shiftRepository.findByActiveTrueOrderByIdAsc();
 
         RosterCycleResponse cycleResponse = buildCycleResponse(cycle);
@@ -279,14 +329,10 @@ public class RosterEmailService {
 
         List<EmailDeliveryLogResponse> retryResults = new ArrayList<>();
 
-        for (EmailDeliveryLog failedLog : failedLogs) {
+        for (EmailDeliveryLog failedLog : uniqueFailedByEmp.values()) {
             Employee emp = failedLog.getEmployee();
-            if (emp == null || !emp.isActive()) {
-                continue;
-            }
-
             List<RosterAssignmentResponse> myShifts = assignmentsByEmp.getOrDefault(emp.getId(), List.of());
-            EmailDeliveryLog retried = sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, failedLog.getMode());
+            EmailDeliveryLog retried = sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, failedLog.getMode(), null, false);
             retryResults.add(toResponse(retried));
         }
 
@@ -370,18 +416,25 @@ public class RosterEmailService {
             }
         }
 
+        String rawEmail = emp.getEmail() != null ? emp.getEmail().trim() : "";
+
         EmailDeliveryLog deliveryLog = new EmailDeliveryLog();
         deliveryLog.setCycle(cycle);
         deliveryLog.setEmployee(emp);
-        deliveryLog.setRecipientEmail(emp.getEmail() != null && !emp.getEmail().isBlank()
-                ? emp.getEmail()
-                : emp.getEmployeeCode().toLowerCase() + "@company.com");
+        deliveryLog.setRecipientEmail(rawEmail.isEmpty() ? "(missing)" : rawEmail);
         deliveryLog.setSentAt(LocalDateTime.now());
         deliveryLog.setMode(mode != null ? mode : GenerationMode.MANUAL);
 
         EmailType emailType = targetEmailType;
-
         deliveryLog.setEmailType(emailType);
+
+        if (!isValidEmail(rawEmail)) {
+            deliveryLog.setStatus(EmailDeliveryStatus.FAILED);
+            deliveryLog.setErrorMessage("Missing or invalid recipient email address for employee " + emp.getEmployeeCode());
+            log.warn("[WRMS EMAIL] Skipping email dispatch for employee {} ({}): invalid or missing email address '{}'",
+                    emp.getEmployeeCode(), employeeFullName, rawEmail);
+            return emailLogRepository.save(deliveryLog);
+        }
 
         String subject;
         String emailBody;

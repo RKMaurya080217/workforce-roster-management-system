@@ -17,7 +17,7 @@ public class SseEmitterService {
 
     private static final Logger log = LoggerFactory.getLogger(SseEmitterService.class);
     private static final Long DEFAULT_TIMEOUT = 180_000L; // 3 minutes
-    private static final int MAX_EMITTERS_PER_USER = 3; // Prevent connection leaks across multiple browser tabs
+    private static final int MAX_EMITTERS_PER_USER = 5; // Allow multiple active tabs without dropping stream
 
     private final Map<String, CopyOnWriteArrayList<SseEmitter>> userEmitters = new ConcurrentHashMap<>();
 
