@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS roster_assignments (
     override_created_at DATETIME(6),
     manual_assignment BOOLEAN DEFAULT FALSE,
     assignment_source VARCHAR(30) DEFAULT 'AUTOMATIC',
+    shift_start_time TIME,
+    shift_end_time TIME,
+    shift_overnight BOOLEAN,
+    import_batch_id BIGINT NULL,
     CONSTRAINT fk_assignments_cycle FOREIGN KEY (cycle_id) REFERENCES roster_cycles(id),
     CONSTRAINT fk_assignments_employee FOREIGN KEY (employee_id) REFERENCES employees(id),
     CONSTRAINT fk_assignments_shift FOREIGN KEY (shift_id) REFERENCES shifts(id),
@@ -339,4 +343,27 @@ CREATE TABLE IF NOT EXISTS date_shift_preferences (
     CONSTRAINT fk_date_pref_emp FOREIGN KEY (employee_id) REFERENCES employees(id),
     CONSTRAINT uk_date_pref_emp_date UNIQUE (employee_id, preference_date),
     INDEX idx_date_pref_emp (employee_id)
+);
+
+CREATE TABLE IF NOT EXISTS historical_import_batches (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    batch_code VARCHAR(64) NOT NULL UNIQUE,
+    source_filename VARCHAR(255) NOT NULL,
+    source_format VARCHAR(20) NOT NULL,
+    source_sha256 VARCHAR(64) NOT NULL,
+    file_size_bytes BIGINT NOT NULL,
+    extraction_method VARCHAR(40) NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    uploaded_by VARCHAR(100) NOT NULL,
+    uploaded_at DATETIME(6) NOT NULL,
+    confirmed_by VARCHAR(100),
+    confirmed_at DATETIME(6),
+    extracted_payload_json LONGTEXT,
+    validation_summary_json LONGTEXT,
+    imported_cycles_count INT NOT NULL DEFAULT 0,
+    imported_assignments_count INT NOT NULL DEFAULT 0,
+    notes VARCHAR(500),
+    INDEX idx_hib_sha256 (source_sha256),
+    INDEX idx_hib_status (status),
+    INDEX idx_hib_uploaded_at (uploaded_at)
 );

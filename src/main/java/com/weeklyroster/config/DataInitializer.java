@@ -366,6 +366,10 @@ public class DataInitializer {
 			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_overnight BOOLEAN NULL");
 		} catch (Exception ignored) {}
 		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN import_batch_id BIGINT NULL");
+			System.out.println(">>> Added import_batch_id column to roster_assignments <<<");
+		} catch (Exception ignored) {}
+		try {
 			int updatedManual = jdbcTemplate.update("UPDATE roster_assignments SET manual_assignment = 0 WHERE manual_assignment IS NULL");
 			if (updatedManual > 0) {
 				System.out.println(">>> Repaired " + updatedManual + " NULL manual_assignment rows in roster_assignments <<<");

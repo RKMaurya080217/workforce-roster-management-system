@@ -82,6 +82,9 @@ public class RosterAssignment {
 	@Column(name = "shift_overnight")
 	private Boolean shiftOvernight;
 
+	@Column(name = "import_batch_id")
+	private Long importBatchId;
+
 	public Long getId() {
 		return id;
 	}
@@ -254,6 +257,14 @@ public class RosterAssignment {
 
 	public void setAssignmentSource(String assignmentSource) {
 		this.assignmentSource = assignmentSource != null ? assignmentSource : "AUTOMATIC";
+	}
+
+	public Long getImportBatchId() {
+		return importBatchId;
+	}
+
+	public void setImportBatchId(Long importBatchId) {
+		this.importBatchId = importBatchId;
 	}
 
 	@PostLoad
