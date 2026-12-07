@@ -11,6 +11,7 @@ import com.weeklyroster.rosterimport.dto.HistoricalImportConflictReportDTO.*;
 import com.weeklyroster.rosterimport.dto.NormalizedCellDTO;
 import com.weeklyroster.rosterimport.dto.NormalizedRosterRowDTO;
 import com.weeklyroster.rosterimport.entity.HistoricalImportBatch;
+import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
 import com.weeklyroster.rosterimport.repository.HistoricalImportRepository;
 import com.weeklyroster.rosterimport.validation.*;
 import java.time.DayOfWeek;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -195,6 +197,8 @@ public class HistoricalImportConflictValidationService {
         }
 
         if (!allDates.isEmpty()) {
+            checkOverlappingPendingBatches(batch, allDates, validCellsToImport, draftIssues);
+
             LocalDate minDate = allDates.iterator().next();
             LocalDate maxDate = ((TreeSet<LocalDate>) allDates).last();
 
@@ -354,6 +358,80 @@ public class HistoricalImportConflictValidationService {
                 List.copyOf(draftIssues),
                 List.copyOf(proposedCycles)
         );
+    }
+
+    private void checkOverlappingPendingBatches(HistoricalImportBatch currentBatch,
+                                              Set<LocalDate> currentDates,
+                                              List<ResolvedCell> validCellsToImport,
+                                              List<ImportValidationIssue> draftIssues) {
+        if (currentDates == null || currentDates.isEmpty()) {
+            return;
+        }
+        Set<String> currentEmpDateKeys = new HashSet<>();
+        for (ResolvedCell item : validCellsToImport) {
+            currentEmpDateKeys.add(item.employee().getId() + "::" + item.cell().parsedDate());
+        }
+
+        List<HistoricalImportBatch> pendingOthers = historicalImportRepository
+                .findByStatusOrderByUploadedAtDesc(ImportBatchStatus.PENDING_REVIEW, PageRequest.of(0, 50))
+                .getContent();
+
+        for (HistoricalImportBatch other : pendingOthers) {
+            if (other.getId() == null || other.getId().equals(currentBatch.getId())) {
+                continue;
+            }
+            ExtractedRosterDTO otherPayload;
+            try {
+                otherPayload = stagingService.readJson(other.getExtractedPayloadJson(), ExtractedRosterDTO.class);
+            } catch (Exception ignored) {
+                continue;
+            }
+            if (otherPayload == null || otherPayload.detectedDates() == null || otherPayload.detectedDates().isEmpty()) {
+                continue;
+            }
+
+            List<LocalDate> sharedDates = new ArrayList<>();
+            for (LocalDate d : otherPayload.detectedDates()) {
+                if (currentDates.contains(d)) {
+                    sharedDates.add(d);
+                }
+            }
+            if (sharedDates.isEmpty()) {
+                continue;
+            }
+
+            int overlappingAssignments = 0;
+            if (otherPayload.rows() != null) {
+                for (NormalizedRosterRowDTO row : otherPayload.rows()) {
+                    Long empId = row.employeeMatch() != null ? row.employeeMatch().matchedEmployeeId() : null;
+                    if (empId == null || row.cells() == null) {
+                        continue;
+                    }
+                    for (NormalizedCellDTO c : row.cells()) {
+                        if (c.parsedDate() != null && currentEmpDateKeys.contains(empId + "::" + c.parsedDate())) {
+                            overlappingAssignments++;
+                        }
+                    }
+                }
+            }
+
+            String msg = overlappingAssignments > 0
+                    ? "Another staged batch (" + other.getBatchCode() + " — " + other.getSourceFilename()
+                            + ") also stages " + overlappingAssignments + " assignment(s) across "
+                            + sharedDates.size() + " overlapping date(s)"
+                    : "Another staged batch (" + other.getBatchCode() + " — " + other.getSourceFilename()
+                            + ") overlaps across " + sharedDates.size() + " date(s) starting " + sharedDates.get(0);
+            draftIssues.add(new ImportValidationIssue(
+                    ImportIssueCode.OVERLAPPING_STAGED_BATCH,
+                    ImportIssueSeverity.WARNING,
+                    null,
+                    0,
+                    0,
+                    null,
+                    other.getBatchCode(),
+                    msg
+            ));
+        }
     }
 
     private void checkEmployeeEmploymentWindow(Employee emp,

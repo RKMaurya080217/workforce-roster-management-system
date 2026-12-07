@@ -1,9 +1,12 @@
 package com.weeklyroster.rosterimport.entity;
 
 /**
- * Deterministic extraction engine used to parse the staged historical roster file.
+ * Extraction engine used to parse the staged historical roster file.
  */
 public enum ImportExtractionMethod {
     CSV_PARSER,
-    APACHE_POI
+    APACHE_POI,
+    PDF_TEXT,
+    OCR,
+    HYBRID_PDF
 }

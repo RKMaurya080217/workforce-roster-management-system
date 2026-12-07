@@ -16,6 +16,20 @@ public record ExtractedRosterDTO(
         List<String> sheetNames,
         List<LocalDate> detectedDates,
         List<NormalizedRosterRowDTO> rows,
-        RosterExtractionValidationResult validationResult
+        RosterExtractionValidationResult validationResult,
+        DocumentExtractionMetadataDTO sourceMetadata,
+        List<SourcePageSummaryDTO> sourcePages
 ) {
+    public ExtractedRosterDTO(
+            String sourceFilename,
+            ImportSourceFormat sourceFormat,
+            ImportExtractionMethod extractionMethod,
+            List<String> sheetNames,
+            List<LocalDate> detectedDates,
+            List<NormalizedRosterRowDTO> rows,
+            RosterExtractionValidationResult validationResult
+    ) {
+        this(sourceFilename, sourceFormat, extractionMethod, sheetNames, detectedDates, rows,
+                validationResult, null, List.of());
+    }
 }

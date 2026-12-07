@@ -4,7 +4,9 @@ import com.weeklyroster.dto.response.ApiErrorResponse;
 import com.weeklyroster.exception.BusinessException;
 import com.weeklyroster.rosterimport.dto.*;
 import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
+import com.weeklyroster.rosterimport.ocr.OcrEngine;
 import com.weeklyroster.rosterimport.service.*;
+import java.util.List;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,6 +14,8 @@ import jakarta.validation.Valid;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDateTime;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +42,28 @@ public class HistoricalImportController {
     private final HistoricalImportConfirmationService confirmationService;
     private final HistoricalImportRollbackService rollbackService;
     private final RosterFileValidationService fileValidationService;
+    private final OcrEngine ocrEngine;
+    private final boolean aiVisionEnabled;
+
+    @Autowired
+    public HistoricalImportController(
+            HistoricalImportStagingService stagingService,
+            HistoricalImportDraftService draftService,
+            HistoricalImportConflictValidationService conflictValidationService,
+            HistoricalImportConfirmationService confirmationService,
+            HistoricalImportRollbackService rollbackService,
+            RosterFileValidationService fileValidationService,
+            @Autowired(required = false) OcrEngine ocrEngine,
+            @Value("${wrms.import.ai.enabled:false}") boolean aiVisionEnabled) {
+        this.stagingService = stagingService;
+        this.draftService = draftService;
+        this.conflictValidationService = conflictValidationService;
+        this.confirmationService = confirmationService;
+        this.rollbackService = rollbackService;
+        this.fileValidationService = fileValidationService;
+        this.ocrEngine = ocrEngine;
+        this.aiVisionEnabled = false; // Explicitly disabled in Phase 5
+    }
 
     public HistoricalImportController(
             HistoricalImportStagingService stagingService,
@@ -46,12 +72,32 @@ public class HistoricalImportController {
             HistoricalImportConfirmationService confirmationService,
             HistoricalImportRollbackService rollbackService,
             RosterFileValidationService fileValidationService) {
-        this.stagingService = stagingService;
-        this.draftService = draftService;
-        this.conflictValidationService = conflictValidationService;
-        this.confirmationService = confirmationService;
-        this.rollbackService = rollbackService;
-        this.fileValidationService = fileValidationService;
+        this(stagingService, draftService, conflictValidationService, confirmationService,
+                rollbackService, fileValidationService, null, false);
+    }
+
+    @GetMapping(value = "/capabilities", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Inspect supported file formats, upload limits, and local OCR engine readiness")
+    public ResponseEntity<HistoricalImportCapabilitiesDTO> getCapabilities() {
+        boolean ocrReady = ocrEngine != null && ocrEngine.isAvailable();
+        String engineName = ocrEngine != null ? ocrEngine.getEngineName() : "Tesseract OCR";
+        String ocrMessage = ocrEngine != null
+                ? ocrEngine.getStatusMessage()
+                : "Local OCR engine is not configured.";
+        List<String> instructions = ocrEngine != null ? ocrEngine.getSetupInstructions() : List.of();
+        return ResponseEntity.ok(new HistoricalImportCapabilitiesDTO(
+                List.of("csv", "xls", "xlsx", "pdf", "jpg", "jpeg", "png"),
+                fileValidationService.getMaxFileSizeBytes(),
+                fileValidationService.getMaxPdfPages(),
+                fileValidationService.getMaxImageWidth(),
+                fileValidationService.getMaxImageHeight(),
+                fileValidationService.getMaxImagePixels(),
+                ocrReady,
+                engineName,
+                ocrMessage,
+                instructions,
+                aiVisionEnabled
+        ));
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

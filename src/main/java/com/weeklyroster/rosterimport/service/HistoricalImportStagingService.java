@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.weeklyroster.exception.BusinessException;
 import com.weeklyroster.exception.ResourceNotFoundException;
-import com.weeklyroster.rosterimport.dto.ExtractedRawSheet;
 import com.weeklyroster.rosterimport.dto.ExtractedRosterDTO;
 import com.weeklyroster.rosterimport.dto.HistoricalImportBatchDTO;
 import com.weeklyroster.rosterimport.dto.HistoricalImportBatchPageResponse;
@@ -13,6 +12,7 @@ import com.weeklyroster.rosterimport.dto.ValidatedRosterFile;
 import com.weeklyroster.rosterimport.entity.HistoricalImportBatch;
 import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
 import com.weeklyroster.rosterimport.exception.DuplicateImportBatchException;
+import com.weeklyroster.rosterimport.extractor.RosterExtractionOutcome;
 import com.weeklyroster.rosterimport.extractor.RosterFileExtractor;
 import com.weeklyroster.rosterimport.repository.HistoricalImportRepository;
 import com.weeklyroster.rosterimport.validation.RosterExtractionValidationResult;
@@ -109,8 +109,8 @@ public class HistoricalImportStagingService {
                 .findFirst()
                 .orElseThrow(() -> new BusinessException("No extractor registered for format: " + validated.sourceFormat()));
 
-        List<ExtractedRawSheet> rawSheets = extractor.extract(validated);
-        ExtractedRosterDTO extractedRoster = normalizationService.normalize(validated, rawSheets, priorNonActiveCode);
+        RosterExtractionOutcome outcome = extractor.extractDetailed(validated);
+        ExtractedRosterDTO extractedRoster = normalizationService.normalize(validated, outcome, priorNonActiveCode);
 
         LocalDateTime now = LocalDateTime.now(KOLKATA_ZONE);
         HistoricalImportBatch batch = new HistoricalImportBatch();
@@ -119,7 +119,7 @@ public class HistoricalImportStagingService {
         batch.setSourceFormat(validated.sourceFormat());
         batch.setSourceSha256(validated.sha256Hex());
         batch.setFileSizeBytes(validated.fileSizeBytes());
-        batch.setExtractionMethod(validated.extractionMethod());
+        batch.setExtractionMethod(extractedRoster.extractionMethod());
         batch.setStatus(ImportBatchStatus.PENDING_REVIEW);
         batch.setUploadedBy((uploadedBy == null || uploadedBy.isBlank()) ? "admin" : uploadedBy.trim());
         batch.setUploadedAt(now);

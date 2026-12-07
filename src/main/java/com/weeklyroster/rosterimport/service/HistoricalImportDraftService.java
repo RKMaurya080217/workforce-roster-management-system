@@ -106,7 +106,9 @@ public class HistoricalImportDraftService {
                 existing.sheetNames(),
                 existing.detectedDates(),
                 List.copyOf(updatedRows),
-                existing.validationResult()
+                existing.validationResult(),
+                existing.sourceMetadata(),
+                existing.sourcePages()
         );
         ExtractedRosterDTO revalidated = normalizationService.revalidateEditedRoster(candidate);
 
@@ -187,7 +189,6 @@ public class HistoricalImportDraftService {
             }
         }
 
-        // Preserve original rawEmployeeCode, rawEmployeeEmail, rawEmployeeName & originalEmployeeLabel untouched
         return new NormalizedRosterRowDTO(
                 current.sheetName(),
                 current.rowNumber(),
@@ -198,7 +199,10 @@ public class HistoricalImportDraftService {
                 match,
                 List.copyOf(updatedCells),
                 originalLabel,
-                manuallyMapped
+                manuallyMapped,
+                current.sourcePageNumber(),
+                current.confidenceLevel(),
+                current.confidenceScore()
         );
     }
 

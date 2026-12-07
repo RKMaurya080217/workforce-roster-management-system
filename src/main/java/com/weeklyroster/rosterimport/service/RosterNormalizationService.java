@@ -4,6 +4,10 @@ import com.weeklyroster.entity.Employee;
 import com.weeklyroster.entity.ShiftType;
 import com.weeklyroster.repository.EmployeeRepository;
 import com.weeklyroster.rosterimport.dto.*;
+import com.weeklyroster.rosterimport.entity.ImportExtractionMethod;
+import com.weeklyroster.rosterimport.entity.ImportSourceFormat;
+import com.weeklyroster.rosterimport.extractor.RosterExtractionOutcome;
+import com.weeklyroster.rosterimport.extractor.RosterExtractionOutcome.SheetConfidenceMeta;
 import com.weeklyroster.rosterimport.validation.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -78,6 +82,13 @@ public class RosterNormalizationService {
     public ExtractedRosterDTO normalize(ValidatedRosterFile validatedFile,
                                           List<ExtractedRawSheet> rawSheets,
                                           String previouslyRolledBackOrFailedBatchCode) {
+        return normalize(validatedFile, RosterExtractionOutcome.simple(rawSheets, validatedFile.extractionMethod()),
+                previouslyRolledBackOrFailedBatchCode);
+    }
+
+    public ExtractedRosterDTO normalize(ValidatedRosterFile validatedFile,
+                                          RosterExtractionOutcome outcome,
+                                          String previouslyRolledBackOrFailedBatchCode) {
         List<Employee> catalogEmployees = employeeRepository.findAllByOrderByIdAsc();
         EmployeeCatalogIndex catalog = buildCatalogIndex(catalogEmployees);
 
@@ -94,21 +105,19 @@ public class RosterNormalizationService {
                     "File matches checksum of prior non-active batch " + previouslyRolledBackOrFailedBatchCode
             ));
         }
+        if (outcome.documentIssues() != null) {
+            issues.addAll(outcome.documentIssues());
+        }
+
+        List<ExtractedRawSheet> rawSheets = outcome.sheets() != null ? outcome.sheets() : List.of();
+        Map<String, SheetConfidenceMeta> sheetConfMap = outcome.sheetConfidenceByName() != null
+                ? outcome.sheetConfidenceByName()
+                : Map.of();
 
         List<NormalizedRosterRowDTO> allRows = new ArrayList<>();
         Set<LocalDate> detectedDates = new TreeSet<>();
         List<String> sheetNames = new ArrayList<>();
         Set<String> seenEmpDateKeys = new HashSet<>();
-
-        int totalCells = 0;
-        int validCells = 0;
-        int reviewRequiredCells = 0;
-        int unknownShiftCells = 0;
-        int blankShiftCells = 0;
-        int unmatchedEmployees = 0;
-        int ambiguousEmployees = 0;
-        int fuzzySuggestedEmployees = 0;
-        int duplicateRowCount = 0;
 
         for (ExtractedRawSheet sheet : rawSheets) {
             sheetNames.add(sheet.sheetName());
@@ -116,8 +125,23 @@ public class RosterNormalizationService {
                 issues.addAll(sheet.warnings());
             }
 
+            SheetConfidenceMeta sheetMeta = sheetConfMap.get(sheet.sheetName());
+            Integer pageNumber = sheetMeta != null ? sheetMeta.pageNumber() : null;
+            ImportConfidenceLevel sheetConfLevel = sheetMeta != null ? sheetMeta.confidenceLevel() : ImportConfidenceLevel.HIGH;
+            double sheetConfScore = sheetMeta != null ? sheetMeta.confidenceScore() : 1.0d;
+            Map<Integer, Double> rowConfScores = (sheetMeta != null && sheetMeta.rowConfidenceScores() != null)
+                    ? sheetMeta.rowConfidenceScores()
+                    : Map.of();
+
             HeaderDetection detection = detectHeaderRow(sheet);
             if (detection == null) {
+                List<NormalizedRosterRowDTO> transposedRows = tryNormalizeTransposedSheet(
+                        sheet, catalog, issues, detectedDates, seenEmpDateKeys,
+                        pageNumber, sheetConfLevel, sheetConfScore, rowConfScores);
+                if (transposedRows != null) {
+                    allRows.addAll(transposedRows);
+                    continue;
+                }
                 diagnoseMissingHeader(sheet, issues);
                 continue;
             }
@@ -125,22 +149,53 @@ public class RosterNormalizationService {
             if (detection.tallMode()) {
                 List<NormalizedRosterRowDTO> tallRows = normalizeTallSheet(
                         sheet, detection, catalog, issues, detectedDates, seenEmpDateKeys);
-                allRows.addAll(tallRows);
+                allRows.addAll(attachConfidenceMetadata(tallRows, pageNumber, sheetConfLevel, sheetConfScore, rowConfScores));
             } else {
                 List<NormalizedRosterRowDTO> matrixRows = normalizeMatrixSheet(
                         sheet, detection, catalog, issues, detectedDates, seenEmpDateKeys);
-                allRows.addAll(matrixRows);
+                allRows.addAll(attachConfidenceMetadata(matrixRows, pageNumber, sheetConfLevel, sheetConfScore, rowConfScores));
+            }
+        }
+
+        // For PDF/OCR sources, flag shorthand OFF/WO/Leave tokens if document contains no explicit shift legend
+        ImportExtractionMethod effectiveMethod = outcome.extractionMethod() != null
+                ? outcome.extractionMethod()
+                : validatedFile.extractionMethod();
+        if (effectiveMethod == ImportExtractionMethod.OCR
+                || effectiveMethod == ImportExtractionMethod.PDF_TEXT
+                || effectiveMethod == ImportExtractionMethod.HYBRID_PDF) {
+            boolean hasShorthandOff = allRows.stream()
+                    .flatMap(r -> r.cells().stream())
+                    .anyMatch(c -> c.normalizedShift() == ShiftType.OFF
+                            && ("O".equalsIgnoreCase(safeTrim(c.rawValue()))
+                            || "WO".equalsIgnoreCase(safeTrim(c.rawValue()))
+                            || "W/O".equalsIgnoreCase(safeTrim(c.rawValue()))));
+            boolean mentionsLegend = outcome.sourcePages() != null && outcome.sourcePages().stream()
+                    .anyMatch(p -> p.rawTextPreview() != null && p.rawTextPreview().toLowerCase(Locale.ROOT).contains("legend"));
+            if (hasShorthandOff && !mentionsLegend) {
+                issues.add(new ImportValidationIssue(
+                        ImportIssueCode.INCONSISTENT_TABLE,
+                        ImportIssueSeverity.INFO,
+                        null,
+                        0,
+                        0,
+                        null,
+                        "WO/O",
+                        "Document contains shorthand OFF/WO markers without an explicit shift legend; verify meaning during review"
+                ));
             }
         }
 
         return buildExtractedDto(
                 validatedFile.sanitizedFilename(),
                 validatedFile.sourceFormat(),
-                validatedFile.extractionMethod(),
+                effectiveMethod,
                 sheetNames,
                 detectedDates,
                 allRows,
-                issues
+                issues,
+                outcome.metadata(),
+                outcome.sourcePages()
         );
     }
 
@@ -219,17 +274,21 @@ public class RosterNormalizationService {
                 edited.sheetNames(),
                 detectedDates,
                 edited.rows(),
-                issues
+                issues,
+                edited.sourceMetadata(),
+                edited.sourcePages()
         );
     }
 
     private ExtractedRosterDTO buildExtractedDto(String sourceFilename,
-                                               com.weeklyroster.rosterimport.entity.ImportSourceFormat sourceFormat,
-                                               com.weeklyroster.rosterimport.entity.ImportExtractionMethod extractionMethod,
+                                               ImportSourceFormat sourceFormat,
+                                               ImportExtractionMethod extractionMethod,
                                                List<String> sheetNames,
                                                Set<LocalDate> detectedDates,
                                                List<NormalizedRosterRowDTO> allRows,
-                                               List<ImportValidationIssue> issues) {
+                                               List<ImportValidationIssue> issues,
+                                               DocumentExtractionMetadataDTO sourceMetadata,
+                                               List<SourcePageSummaryDTO> sourcePages) {
         int totalCells = 0;
         int validCells = 0;
         int reviewRequiredCells = 0;
@@ -299,8 +358,149 @@ public class RosterNormalizationService {
                 List.copyOf(sheetNames),
                 List.copyOf(detectedDates),
                 List.copyOf(allRows),
-                validationResult
+                validationResult,
+                sourceMetadata,
+                sourcePages != null ? List.copyOf(sourcePages) : List.of()
         );
+    }
+
+    private List<NormalizedRosterRowDTO> attachConfidenceMetadata(
+            List<NormalizedRosterRowDTO> rows,
+            Integer pageNumber,
+            ImportConfidenceLevel sheetLevel,
+            double sheetScore,
+            Map<Integer, Double> rowScores) {
+        if (pageNumber == null && (rowScores == null || rowScores.isEmpty()) && sheetLevel == ImportConfidenceLevel.HIGH) {
+            return rows;
+        }
+        List<NormalizedRosterRowDTO> enriched = new ArrayList<>(rows.size());
+        for (NormalizedRosterRowDTO row : rows) {
+            double score = rowScores.getOrDefault(row.rowNumber(), sheetScore);
+            ImportConfidenceLevel lvl = score >= 0.85d
+                    ? ImportConfidenceLevel.HIGH
+                    : (score >= 0.60d ? ImportConfidenceLevel.MEDIUM : ImportConfidenceLevel.LOW);
+            List<NormalizedCellDTO> enrichedCells = new ArrayList<>(row.cells().size());
+            for (NormalizedCellDTO cell : row.cells()) {
+                double cScore = rowScores.getOrDefault(cell.rowNumber(), score);
+                ImportConfidenceLevel cLvl = cScore >= 0.85d
+                        ? ImportConfidenceLevel.HIGH
+                        : (cScore >= 0.60d ? ImportConfidenceLevel.MEDIUM : ImportConfidenceLevel.LOW);
+                enrichedCells.add(new NormalizedCellDTO(
+                        cell.dateHeaderRaw(), cell.parsedDate(), cell.rowNumber(), cell.columnIndex(),
+                        cell.sheetName(), cell.rawValue(), cell.normalizedShift(), cell.normalizedCategory(),
+                        cell.validationStatus(), cell.warningMessage(), cell.originalRawValue(),
+                        cell.manuallyEdited(), pageNumber, cLvl, cScore
+                ));
+            }
+            enriched.add(new NormalizedRosterRowDTO(
+                    row.sheetName(), row.rowNumber(), row.rawEmployeeCode(), row.rawEmployeeEmail(),
+                    row.rawEmployeeName(), row.rawDepartment(), row.employeeMatch(), List.copyOf(enrichedCells),
+                    row.originalEmployeeLabel(), row.manuallyMapped(), pageNumber, lvl, score
+            ));
+        }
+        return List.copyOf(enriched);
+    }
+
+    /**
+     * Supports transposed layouts where dates appear down rows (col 0) and employees appear across header columns.
+     */
+    private List<NormalizedRosterRowDTO> tryNormalizeTransposedSheet(
+            ExtractedRawSheet sheet,
+            EmployeeCatalogIndex catalog,
+            List<ImportValidationIssue> issues,
+            Set<LocalDate> detectedDates,
+            Set<String> seenEmpDateKeys,
+            Integer pageNumber,
+            ImportConfidenceLevel sheetLevel,
+            double sheetScore,
+            Map<Integer, Double> rowScores) {
+        List<ExtractedRawRow> rawRows = sheet.rows();
+        int limit = Math.min(rawRows.size(), HEADER_SCAN_LIMIT);
+        for (int h = 0; h < limit; h++) {
+            List<String> hdrCells = rawRows.get(h).cells();
+            int dateCol = -1;
+            for (int c = 0; c < hdrCells.size(); c++) {
+                if (TALL_DATE_HEADERS.contains(normalizeHeaderToken(safeTrim(hdrCells.get(c))))) {
+                    dateCol = c;
+                    break;
+                }
+            }
+            if (dateCol < 0 || hdrCells.size() < 2) {
+                continue;
+            }
+            // Confirm at least one subsequent row parses as a valid roster date in dateCol
+            int validDateRows = 0;
+            for (int r = h + 1; r < rawRows.size(); r++) {
+                if (tryParseDateToken(cellAt(rawRows.get(r).cells(), dateCol)) != null) {
+                    validDateRows++;
+                }
+            }
+            if (validDateRows == 0) {
+                continue;
+            }
+
+            List<Integer> empCols = new ArrayList<>();
+            for (int c = 0; c < hdrCells.size(); c++) {
+                if (c == dateCol) {
+                    continue;
+                }
+                String hVal = safeTrim(hdrCells.get(c));
+                if (!hVal.isEmpty() && tryParseDateToken(hVal) == null
+                        && !DEPARTMENT_HEADERS.contains(normalizeHeaderToken(hVal))) {
+                    empCols.add(c);
+                }
+            }
+            if (empCols.isEmpty()) {
+                continue;
+            }
+
+            List<NormalizedRosterRowDTO> result = new ArrayList<>();
+            for (int empColIdx : empCols) {
+                String empToken = safeTrim(hdrCells.get(empColIdx));
+                int syntheticRowNum = rawRows.get(h).rowNumber() + empColIdx;
+                // Interpret header token as employee code if known, otherwise employee name
+                String asCode = catalog.byCode().containsKey(empToken.toUpperCase(Locale.ROOT)) ? empToken : "";
+                String asName = asCode.isEmpty() ? empToken : "";
+                EmployeeMatchResult match = matchEmployee(asCode, "", asName, catalog,
+                        sheet.sheetName(), syntheticRowNum, issues);
+                String empDupKey = resolveEmployeeDuplicateKey(match, asCode, "", asName, syntheticRowNum);
+
+                List<NormalizedCellDTO> empCells = new ArrayList<>();
+                for (int r = h + 1; r < rawRows.size(); r++) {
+                    ExtractedRawRow row = rawRows.get(r);
+                    String rawDate = cellAt(row.cells(), dateCol);
+                    LocalDate parsedDate = tryParseDateToken(rawDate);
+                    if (parsedDate == null) {
+                        continue;
+                    }
+                    detectedDates.add(parsedDate);
+                    String rawVal = cellAt(row.cells(), empColIdx);
+                    if (!seenEmpDateKeys.add(empDupKey + "::" + parsedDate)) {
+                        issues.add(new ImportValidationIssue(
+                                ImportIssueCode.DUPLICATE_ROW, ImportIssueSeverity.WARNING,
+                                sheet.sheetName(), row.rowNumber(), empColIdx + 1, rawDate, rawVal,
+                                "Duplicate assignment entry for employee '" + empToken + "' on date " + parsedDate));
+                    }
+                    NormalizedCellDTO cell = normalizeShiftCell(
+                            rawDate, parsedDate, row.rowNumber(), empColIdx + 1, sheet.sheetName(), rawVal, issues);
+                    double cScore = rowScores.getOrDefault(row.rowNumber(), sheetScore);
+                    ImportConfidenceLevel cLvl = cScore >= 0.85d
+                            ? ImportConfidenceLevel.HIGH
+                            : (cScore >= 0.60d ? ImportConfidenceLevel.MEDIUM : ImportConfidenceLevel.LOW);
+                    empCells.add(new NormalizedCellDTO(
+                            cell.dateHeaderRaw(), cell.parsedDate(), cell.rowNumber(), cell.columnIndex(),
+                            cell.sheetName(), cell.rawValue(), cell.normalizedShift(), cell.normalizedCategory(),
+                            cell.validationStatus(), cell.warningMessage(), cell.originalRawValue(),
+                            cell.manuallyEdited(), pageNumber, cLvl, cScore));
+                }
+
+                result.add(new NormalizedRosterRowDTO(
+                        sheet.sheetName(), syntheticRowNum, asCode, "", asName, "",
+                        match, List.copyOf(empCells), empToken, false, pageNumber, sheetLevel, sheetScore));
+            }
+            return List.copyOf(result);
+        }
+        return null;
     }
 
     private HeaderDetection detectHeaderRow(ExtractedRawSheet sheet) {
@@ -614,7 +814,10 @@ public class RosterNormalizationService {
                 normalized.validationStatus(),
                 normalized.warningMessage(),
                 original,
-                true
+                true,
+                existing.sourcePageNumber(),
+                existing.confidenceLevel(),
+                existing.confidenceScore()
         );
     }
 

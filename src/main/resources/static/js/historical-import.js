@@ -7,7 +7,8 @@
 
   const API_BASE = "/api/admin/roster-imports";
   const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-  const ALLOWED_EXTENSIONS = new Set(["csv", "xls", "xlsx"]);
+  const ALLOWED_EXTENSIONS = new Set(["csv", "xls", "xlsx", "pdf", "jpg", "jpeg", "png"]);
+  const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png"]);
   const ROWS_PER_PAGE = 40;
   const MATRIX_EMPLOYEES_PER_PAGE = 25;
 
@@ -17,6 +18,7 @@
     size: 10,
     statusFilter: "",
     listResponse: null,
+    capabilities: null,
     summaryCounts: {
       total: null,
       PENDING_REVIEW: null,
@@ -27,6 +29,8 @@
     listLoading: false,
     listError: null,
     selectedFile: null,
+    selectedPreviewUrl: null,
+    sessionPreviewUrls: {},
     uploadNotes: "",
     uploadError: null,
     submittingUpload: false,
@@ -76,13 +80,29 @@
     }
   }
 
+  function getAppState() {
+    try {
+      if (typeof state !== "undefined" && state) return state;
+    } catch (_) {}
+    return global.state || null;
+  }
+
+  function getAppDom() {
+    try {
+      if (typeof dom !== "undefined" && dom) return dom;
+    } catch (_) {}
+    return global.dom || null;
+  }
+
   function isAdminAuthorized() {
-    const profile = global.state && global.state.profile;
+    const st = getAppState();
+    const profile = st && st.profile;
     return Boolean(profile && profile.role === "ROLE_ADMIN");
   }
 
   function getAuthToken() {
-    if (global.state && global.state.token) return global.state.token;
+    const st = getAppState();
+    if (st && st.token) return st.token;
     try {
       return sessionStorage.getItem("wrmsToken");
     } catch (_) {
@@ -124,18 +144,37 @@
   }
 
   function validateFileSelectionClient(file) {
-    if (!file) return "Please choose a CSV, XLS, or XLSX file to upload.";
+    if (!file) return "Please choose a CSV, XLS, XLSX, PDF, JPG, JPEG, or PNG file to upload.";
     const ext = extractFileExtension(file.name);
     if (!ALLOWED_EXTENSIONS.has(ext)) {
-      return `Unsupported file extension '${ext ? "." + ext : "(none)"}'. Only .csv, .xls, and .xlsx files are accepted.`;
+      return `Unsupported file extension '${ext ? "." + ext : "(none)"}'. Supported: .csv, .xls, .xlsx, .pdf, .jpg, .jpeg, .png.`;
     }
     if (file.size <= 0) {
       return `Selected file '${file.name}' is empty (0 bytes).`;
     }
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return `Selected file '${file.name}' (${formatBytes(file.size)}) exceeds the 10 MB upload limit.`;
+    const maxBytes = (hiState.capabilities && hiState.capabilities.maxFileSizeBytes) || MAX_FILE_SIZE_BYTES;
+    if (file.size > maxBytes) {
+      return `Selected file '${file.name}' (${formatBytes(file.size)}) exceeds the ${formatBytes(maxBytes)} upload limit.`;
     }
     return null;
+  }
+
+  function revokeSelectedPreview() {
+    if (hiState.selectedPreviewUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      try {
+        URL.revokeObjectURL(hiState.selectedPreviewUrl);
+      } catch (_) {}
+    }
+    hiState.selectedPreviewUrl = null;
+  }
+
+  function createObjectUrlSafe(file) {
+    if (!file || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return null;
+    try {
+      return URL.createObjectURL(file);
+    } catch (_) {
+      return null;
+    }
   }
 
   async function hiRequest(endpoint, options = {}) {
@@ -232,7 +271,8 @@
   }
 
   function getContainer() {
-    return (global.dom && global.dom.views && global.dom.views.historicalImport)
+    const appDom = getAppDom();
+    return (appDom && appDom.views && appDom.views.historicalImport)
       || document.getElementById("viewHistoricalImport");
   }
 
@@ -288,15 +328,17 @@
     }
 
     try {
-      const [pageData, allCount, pendingCount, importedCount, rolledBackCount, failedCount] = await Promise.all([
+      const [pageData, allCount, pendingCount, importedCount, rolledBackCount, failedCount, caps] = await Promise.all([
         hiRequest(`${API_BASE}?${params.toString()}`),
         hiRequest(`${API_BASE}?page=0&size=1`).catch(() => null),
         hiRequest(`${API_BASE}?page=0&size=1&status=PENDING_REVIEW`).catch(() => null),
         hiRequest(`${API_BASE}?page=0&size=1&status=IMPORTED`).catch(() => null),
         hiRequest(`${API_BASE}?page=0&size=1&status=ROLLED_BACK`).catch(() => null),
-        hiRequest(`${API_BASE}?page=0&size=1&status=FAILED`).catch(() => null)
+        hiRequest(`${API_BASE}?page=0&size=1&status=FAILED`).catch(() => null),
+        hiRequest(`${API_BASE}/capabilities`).catch(() => null)
       ]);
       hiState.listResponse = pageData;
+      if (caps) hiState.capabilities = caps;
       hiState.summaryCounts = {
         total: allCount && typeof allCount.totalElements === "number" ? allCount.totalElements : null,
         PENDING_REVIEW: pendingCount && typeof pendingCount.totalElements === "number" ? pendingCount.totalElements : null,
@@ -394,6 +436,22 @@
       case "UNMATCHED":
       default:
         return `<span class="hi-status-pill hi-pill-red">Unmatched Employee</span>`;
+    }
+  }
+
+  function confidenceBadge(level, score) {
+    const pct = (score !== null && score !== undefined && !isNaN(score))
+      ? ` (${Math.round(Number(score) * 100)}%)`
+      : "";
+    switch (level) {
+      case "HIGH":
+        return `<span class="hi-status-pill hi-pill-green">High Conf${esc(pct)}</span>`;
+      case "MEDIUM":
+        return `<span class="hi-status-pill hi-pill-yellow">Medium Conf${esc(pct)}</span>`;
+      case "LOW":
+        return `<span class="hi-status-pill hi-pill-red">Low Conf${esc(pct)}</span>`;
+      default:
+        return `<span class="hi-status-pill hi-pill-grey">Unverified</span>`;
     }
   }
 
@@ -533,27 +591,58 @@
 
   function renderUploadCard() {
     const f = hiState.selectedFile;
+    const ext = f ? extractFileExtension(f.name) : "";
+    const caps = hiState.capabilities;
+    const maxPages = caps && caps.maxPdfPages ? caps.maxPdfPages : 25;
+    const maxW = caps && caps.maxImageWidth ? caps.maxImageWidth : 6000;
+    const maxH = caps && caps.maxImageHeight ? caps.maxImageHeight : 6000;
+    const ocrAvailable = caps ? Boolean(caps.ocrAvailable) : null;
+
     return `
       <div class="card hi-card">
         <div class="hi-section-header">
           <div>
             <h2>Upload Historical Roster File (Staging Only)</h2>
-            <p class="hi-subtext">Supported formats: <strong>.csv, .xls, .xlsx</strong> (max 10 MB). Uploads stage data into <code>PENDING_REVIEW</code> and never write to live roster cycles.</p>
+            <p class="hi-subtext">
+              Supported: <strong>.csv, .xls, .xlsx, .pdf, .jpg, .jpeg, .png</strong>
+              &bull; Limits: max <strong>10 MB</strong>, PDF up to <strong>${maxPages} pages</strong>, Images up to <strong>${maxW}&times;${maxH}px</strong>.
+              Uploads always enter <code>PENDING_REVIEW</code>.
+            </p>
+          </div>
+          <div class="hi-cap-pills">
+            ${ocrAvailable === true
+              ? `<span class="hi-status-pill hi-pill-green">OCR Ready (Tesseract)</span>`
+              : ocrAvailable === false
+                ? `<span class="hi-status-pill hi-pill-yellow">OCR Unavailable</span>`
+                : `<span class="hi-status-pill hi-pill-grey">Checking OCR...</span>`}
+            <span class="hi-status-pill hi-pill-grey">AI Vision: Disabled</span>
           </div>
         </div>
 
+        ${ocrAvailable === false && caps ? `
+          <div class="hi-alert hi-alert-warn" role="status">
+            <strong>OCR Notice:</strong> ${esc(caps.ocrStatusMessage || "Local Tesseract OCR is not configured.")}
+            ${Array.isArray(caps.ocrSetupInstructions) && caps.ocrSetupInstructions.length > 0 ? `
+              <ul class="hi-setup-list">${caps.ocrSetupInstructions.map(step => `<li>${esc(step)}</li>`).join("")}</ul>
+            ` : ""}
+          </div>
+        ` : ""}
+
         <div id="hiDropzone" class="hi-dropzone ${f ? "has-file" : ""}" tabindex="0" role="button" aria-label="Select or drag and drop historical roster file">
-          <input type="file" id="hiFileInput" accept=".csv,.xls,.xlsx" class="hi-file-input" aria-label="Choose CSV, XLS, or XLSX file">
+          <input type="file" id="hiFileInput" accept=".csv,.xls,.xlsx,.pdf,.jpg,.jpeg,.png" class="hi-file-input" aria-label="Choose CSV, Excel, PDF, or image file">
           ${f ? `
             <div class="hi-selected-file">
+              ${IMAGE_EXTENSIONS.has(ext) && hiState.selectedPreviewUrl ? `
+                <img src="${esc(hiState.selectedPreviewUrl)}" alt="Selected roster screenshot preview" class="hi-upload-thumb">
+              ` : ""}
               <strong>${esc(f.name)}</strong>
-              <span class="hi-subtext">${formatBytes(f.size)} &bull; Ready to stage</span>
+              <span class="hi-subtext">${formatBytes(f.size)} &bull; ${esc(ext.toUpperCase())} &bull; Ready to stage</span>
               <button type="button" id="hiClearFileBtn" class="btn btn-outline btn-xs" ${hiState.submittingUpload ? "disabled" : ""}>Clear File</button>
             </div>
           ` : `
             <div class="hi-dropzone-prompt">
               <strong>Drag &amp; drop historical roster file here</strong>
-              <span class="hi-subtext">or click to browse (.csv, .xls, .xlsx up to 10 MB)</span>
+              <span class="hi-subtext">or click to browse (.csv, .xls, .xlsx, .pdf, .jpg, .jpeg, .png up to 10 MB)</span>
             </div>
           `}
         </div>
@@ -572,7 +661,7 @@
 
         ${hiState.uploadError ? `
           <div class="hi-alert hi-alert-error" role="alert">
-            <strong>Upload Rejected:</strong> ${esc(hiState.uploadError)}
+            <strong>Upload / Extraction Rejected:</strong> ${esc(hiState.uploadError)}
           </div>
         ` : ""}
       </div>
@@ -643,6 +732,7 @@
         ` : ""}
 
         ${renderBatchMetadataCard(b, roster, val)}
+        ${renderSourceInspectionCard(b, roster)}
         ${renderValidationAndConflictPanel(b, report, validationFresh)}
         ${hiState.editTarget && isPending ? renderCorrectionPanel(b) : ""}
         ${renderPreviewGridCard(b, roster)}
@@ -659,15 +749,32 @@
     const validCells = val.validCells ?? 0;
     const totalCells = val.totalCells ?? 0;
     const invalidCells = (val.unknownShiftCells ?? 0) + (val.reviewRequiredCells ?? 0);
+    const unresolvedCount = (val.unmatchedEmployees ?? 0) + (val.ambiguousEmployees ?? 0) + (val.fuzzySuggestedEmployees ?? 0) + invalidCells;
+    const srcMeta = roster.sourceMetadata || null;
+    const extractionWarnCodes = new Set(["OCR_UNAVAILABLE", "SCANNED_PAGE_REQUIRES_OCR", "LOW_CONFIDENCE_EXTRACTION", "UNREADABLE_CONTENT", "INCONSISTENT_TABLE", "UNSUPPORTED_LAYOUT"]);
+    const extractionWarnings = (val.issues || []).filter(i => extractionWarnCodes.has(i.code));
 
     return `
       <div class="card hi-card">
         <div class="hi-section-header">
           <div>
-            <h2>Batch <code>${esc(b.batchCode)}</code> &bull; ${batchStatusBadge(b.status)}</h2>
-            <p class="hi-subtext">Source: <strong>${esc(b.sourceFilename)}</strong> (${esc(b.sourceFormat)}, ${formatBytes(b.fileSizeBytes)}) &bull; Extractor: <code>${esc(b.extractionMethod)}</code> &bull; Draft Version: <code>v${b.version ?? 0}</code></p>
+            <h2>Batch <code>${esc(b.batchCode)}</code> &bull; ${batchStatusBadge(b.status)} ${srcMeta && srcMeta.overallConfidence ? confidenceBadge(srcMeta.overallConfidence, srcMeta.confidenceScore) : ""}</h2>
+            <p class="hi-subtext">
+              Source: <strong>${esc(b.sourceFilename)}</strong> (${esc(b.sourceFormat)}, ${formatBytes(b.fileSizeBytes)})
+              &bull; Extractor: <code>${esc(b.extractionMethod)}</code>
+              ${srcMeta && srcMeta.totalPages ? `&bull; Pages: <strong>${srcMeta.totalPages}</strong> (${srcMeta.digitalPages ?? 0} digital, ${srcMeta.scannedPages ?? 0} scanned)` : ""}
+              ${srcMeta && srcMeta.imageWidth ? `&bull; Image: <strong>${srcMeta.imageWidth}&times;${srcMeta.imageHeight}px</strong>` : ""}
+              &bull; Draft Version: <code>v${b.version ?? 0}</code>
+            </p>
           </div>
         </div>
+
+        ${extractionWarnings.length > 0 ? `
+          <div class="hi-alert hi-alert-warn" role="status" style="margin-bottom:12px;">
+            <strong>Source Extraction Warnings (${extractionWarnings.length}):</strong>
+            <ul class="hi-setup-list">${extractionWarnings.slice(0, 8).map(w => `<li>[${esc(w.code)}] ${w.sheetName ? esc(w.sheetName) + ": " : ""}${esc(w.message)}</li>`).join("")}</ul>
+          </div>
+        ` : ""}
 
         <div class="hi-meta-grid">
           <div><span class="hi-meta-k">Uploaded By</span><strong>${esc(b.uploadedBy)}</strong></div>
@@ -691,7 +798,64 @@
           <div class="hi-stat-chip ${((val.unmatchedEmployees ?? 0) > 0) ? "hi-stat-red" : ""}"><span>Unmatched Employees</span><strong>${val.unmatchedEmployees ?? 0}</strong></div>
           <div class="hi-stat-chip ${((val.ambiguousEmployees ?? 0) > 0) ? "hi-stat-red" : ""}"><span>Ambiguous Employees</span><strong>${val.ambiguousEmployees ?? 0}</strong></div>
           <div class="hi-stat-chip"><span>Unknown Shifts</span><strong>${val.unknownShiftCells ?? 0}</strong></div>
+          <div class="hi-stat-chip ${unresolvedCount > 0 ? "hi-stat-yellow" : ""}"><span>Unresolved Items</span><strong>${unresolvedCount}</strong></div>
           <div class="hi-stat-chip"><span>Duplicate Records</span><strong>${val.duplicateRowCount ?? 0}</strong></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSourceInspectionCard(b, roster) {
+    const pages = (roster && Array.isArray(roster.sourcePages)) ? roster.sourcePages : [];
+    const sessionPreview = hiState.sessionPreviewUrls[b.id] || null;
+    const isPdfOrImage = b.sourceFormat === "PDF" || b.sourceFormat === "PNG" || b.sourceFormat === "JPG" || b.sourceFormat === "JPEG";
+    if (!isPdfOrImage && pages.length === 0 && !sessionPreview) {
+      return "";
+    }
+
+    return `
+      <div class="card hi-card">
+        <div class="hi-section-header">
+          <div>
+            <h2>Source Provenance &amp; Raw Extraction Inspection</h2>
+            <p class="hi-subtext">Compare original document source pages/preview with raw extracted lines and confidence levels before confirming.</p>
+          </div>
+        </div>
+
+        <div class="hi-source-split ${sessionPreview ? "" : "hi-source-single"}">
+          ${sessionPreview ? `
+            <div class="hi-source-pane">
+              <h4>Uploaded Source Preview (${esc(sessionPreview.filename)})</h4>
+              ${sessionPreview.isImage
+                ? `<div class="hi-image-preview-wrap"><img src="${esc(sessionPreview.url)}" alt="Uploaded source roster screenshot" class="hi-image-preview"></div>`
+                : `<div class="hi-pdf-preview-wrap"><iframe src="${esc(sessionPreview.url)}" title="Uploaded PDF Source Preview" class="hi-pdf-preview"></iframe></div>`
+              }
+            </div>
+          ` : ""}
+          <div class="hi-source-pane">
+            <h4>Extracted Page / Source Diagnostics (${pages.length || 1})</h4>
+            ${pages.length === 0 ? `
+              <div class="hi-info-box">No multi-page text metadata recorded for this batch.</div>
+            ` : `
+              <div class="hi-pages-list">
+                ${pages.map(p => `
+                  <div class="hi-page-item">
+                    <div class="hi-page-item-hdr">
+                      <strong>${esc(p.sourceLabel || `Page ${p.pageNumber}`)}</strong>
+                      <div class="hi-cap-pills">
+                        <span class="hi-format-tag">${esc(p.extractionMethod)}</span>
+                        ${p.requiresOcr ? `<span class="hi-status-pill hi-pill-grey">${p.ocrExecuted ? "OCR Executed" : "OCR Pending/Unavailable"}</span>` : ""}
+                        ${confidenceBadge(p.confidenceLevel, p.confidenceScore)}
+                        <span class="hi-subtext">${p.extractedRowCount ?? 0} row(s)</span>
+                      </div>
+                    </div>
+                    ${p.warningMessage ? `<div class="hi-alert hi-alert-warn" style="margin:6px 0;">${esc(p.warningMessage)}</div>` : ""}
+                    ${p.rawTextPreview ? `<pre class="hi-raw-preview">${esc(p.rawTextPreview)}</pre>` : `<p class="hi-subtext">No raw text captured on this page.</p>`}
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </div>
         </div>
       </div>
     `;
@@ -1018,9 +1182,10 @@
                       <td>${employeeMatchBadge(row.employeeMatch)}</td>
                       <td>
                         ${cellStatusBadge(cell.validationStatus)}
+                        ${cell.confidenceLevel ? `<br>${confidenceBadge(cell.confidenceLevel, cell.confidenceScore)}` : ""}
                         ${cell.warningMessage ? `<br><small class="hi-subtext">${esc(cell.warningMessage)}</small>` : ""}
                       </td>
-                      <td><small>${esc(row.sheetName)} &bull; Row ${row.rowNumber} &bull; Col ${cell.columnIndex}</small></td>
+                      <td><small>${cell.sourcePageNumber ? `Page ${cell.sourcePageNumber} &bull; ` : ""}${esc(row.sheetName)} &bull; Row ${row.rowNumber} &bull; Col ${cell.columnIndex}</small></td>
                       <td>
                         ${isPending ? `
                           <button type="button" class="btn btn-outline btn-xs hi-edit-cell-btn" data-sheet="${esc(row.sheetName)}" data-row="${row.rowNumber}" data-col="${cell.columnIndex}" data-date="${esc(cell.parsedDate || "")}">Edit</button>
@@ -1196,6 +1361,7 @@
     if (clearBtn) {
       clearBtn.addEventListener("click", e => {
         e.stopPropagation();
+        revokeSelectedPreview();
         hiState.selectedFile = null;
         hiState.uploadError = null;
         renderWorkspace();
@@ -1325,6 +1491,7 @@
 
   function handleSelectedFile(file) {
     if (!file) return;
+    revokeSelectedPreview();
     const errMsg = validateFileSelectionClient(file);
     if (errMsg) {
       hiState.selectedFile = null;
@@ -1333,6 +1500,7 @@
       return;
     }
     hiState.selectedFile = file;
+    hiState.selectedPreviewUrl = createObjectUrlSafe(file);
     hiState.uploadError = null;
     renderWorkspace();
   }
@@ -1346,21 +1514,33 @@
       return;
     }
 
+    const uploadedFile = hiState.selectedFile;
     hiState.submittingUpload = true;
     hiState.uploadError = null;
     renderWorkspace();
 
     try {
       const formData = new FormData();
-      formData.append("file", hiState.selectedFile);
+      formData.append("file", uploadedFile);
       if (hiState.uploadNotes && hiState.uploadNotes.trim()) {
         formData.append("notes", hiState.uploadNotes.trim());
       }
       const created = await hiRequest(`${API_BASE}/upload`, {
         method: "POST",
         body: formData,
-        timeout: 45000
+        timeout: 60000
       });
+      const ext = extractFileExtension(uploadedFile.name);
+      if ((IMAGE_EXTENSIONS.has(ext) || ext === "pdf") && hiState.selectedPreviewUrl && created && created.id) {
+        hiState.sessionPreviewUrls[created.id] = {
+          url: hiState.selectedPreviewUrl,
+          isImage: IMAGE_EXTENSIONS.has(ext),
+          filename: uploadedFile.name
+        };
+        hiState.selectedPreviewUrl = null;
+      } else {
+        revokeSelectedPreview();
+      }
       hiState.selectedFile = null;
       hiState.uploadNotes = "";
       hiState.operationBanner = {
@@ -1575,8 +1755,11 @@
   global.renderHistoricalImportView = renderHistoricalImportView;
   global.__wrmsHistoricalImport = {
     hiState,
+    ALLOWED_EXTENSIONS,
     validateFileSelectionClient,
     isVersionConflictError,
+    confidenceBadge,
+    renderSourceInspectionCard,
     renderDashboardShell,
     renderDetailShell
   };
