@@ -91,13 +91,21 @@ public class Batch72WeeklyWorkSummaryTest {
         return employeeRepository.save(emp);
     }
 
+    private LocalDate findHolidayFreeFutureMonday(LocalDate startingFrom) {
+        LocalDate candidate = startingFrom.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        while (!holidayRepository.findByHolidayDateBetweenOrderByHolidayDateAsc(candidate, candidate.plusDays(6)).isEmpty()) {
+            candidate = candidate.plusWeeks(1);
+        }
+        return candidate;
+    }
+
     @Test
     @DisplayName("Normal Week: 5 worked days, 2 weekly offs equals 7 total accounted days")
     void testNormalWeekCalculation() {
         Employee emp = createTestEmployee("001");
 
-        // Next week Monday to Sunday
-        LocalDate nextMon = LocalDate.now().plusWeeks(2).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        // Select a controlled upcoming week with zero seeded holidays
+        LocalDate nextMon = findHolidayFreeFutureMonday(LocalDate.now().plusWeeks(2));
         LocalDate nextSun = nextMon.plusDays(6);
 
         Shift morning = shiftRepository.findByShiftType(ShiftType.MORNING).orElse(null);

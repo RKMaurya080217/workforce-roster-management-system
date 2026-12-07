@@ -139,14 +139,16 @@ class Batch26UpcomingWeekRosterAndEmailAutomationTest {
         assertEquals(1, logs.size());
         assertEquals("rkmaurya080217@gmail.com", logs.get(0).recipientEmail());
 
-        // 2. Future cycle (e.g. Dec 2026) in AUTOMATIC mode -> SKIPPED (empty logs returned)
+        // 2. Future cycle (well beyond immediate upcoming week) in AUTOMATIC mode -> SKIPPED (empty logs returned)
+        LocalDate farFutureStart = upcomingMonday.plusWeeks(4);
+        LocalDate farFutureEnd = farFutureStart.plusDays(6);
         RosterCycle futureCycle = new RosterCycle();
         futureCycle.setId(999L);
-        futureCycle.setStartDate(LocalDate.of(2026, 12, 14));
-        futureCycle.setEndDate(LocalDate.of(2026, 12, 20));
+        futureCycle.setStartDate(farFutureStart);
+        futureCycle.setEndDate(farFutureEnd);
         futureCycle.setGenerationMode(GenerationMode.AUTOMATIC);
 
-        RosterCycleResponse futureResp = new RosterCycleResponse(999L, LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 20), LocalDateTime.now(), List.of());
+        RosterCycleResponse futureResp = new RosterCycleResponse(999L, farFutureStart, farFutureEnd, LocalDateTime.now(), List.of());
         List<EmailDeliveryLogResponse> futureLogs = rosterEmailService.distributeRosterEmails(futureCycle, futureResp, GenerationMode.AUTOMATIC);
         assertTrue(futureLogs.isEmpty(), "Automated email distribution must reject non-upcoming future cycles");
 
@@ -163,11 +165,13 @@ class Batch26UpcomingWeekRosterAndEmailAutomationTest {
     }
 
     @Test
-    @DisplayName("Batch 26 â€” 9 & 10: Manual Admin Generation Remains Fully Functional For Any Selected Cycle")
+    @DisplayName("Batch 26 — 9 & 10: Manual Admin Generation Remains Fully Functional For Any Selected Cycle")
     void testManualAdminGeneration_IndependentFromScheduler() {
-        // Admin manually creates Dec 2026 cycle
-        LocalDate manualStart = LocalDate.of(2026, 12, 14);
-        LocalDate manualEnd = LocalDate.of(2026, 12, 20);
+        // Admin manually creates a far-future cycle (upcoming + 4 weeks)
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        LocalDate upcomingMonday = schedulerService.calculateUpcomingWeekStart(today);
+        LocalDate manualStart = upcomingMonday.plusWeeks(4);
+        LocalDate manualEnd = manualStart.plusDays(6);
 
         RosterCycle manualCycle = new RosterCycle();
         manualCycle.setId(505L);
