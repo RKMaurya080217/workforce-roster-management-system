@@ -89,4 +89,14 @@ public interface RosterAssignmentRepository extends JpaRepository<RosterAssignme
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "DELETE FROM roster_assignments WHERE roster_date BETWEEN :startDate AND :endDate", nativeQuery = true)
     void deleteByDateRangeNative(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT a FROM RosterAssignment a JOIN FETCH a.cycle JOIN FETCH a.employee JOIN FETCH a.shift " +
+           "WHERE a.importBatchId = :importBatchId ORDER BY a.rosterDate ASC, a.employee.id ASC")
+    List<RosterAssignment> findByImportBatchIdOrderByRosterDateAscEmployeeIdAsc(@Param("importBatchId") Long importBatchId);
+
+    long countByImportBatchId(Long importBatchId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "DELETE FROM roster_assignments WHERE import_batch_id = :importBatchId", nativeQuery = true)
+    int deleteByImportBatchIdNative(@Param("importBatchId") Long importBatchId);
 }

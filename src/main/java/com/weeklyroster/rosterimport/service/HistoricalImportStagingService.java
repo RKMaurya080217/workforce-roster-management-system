@@ -8,6 +8,7 @@ import com.weeklyroster.exception.ResourceNotFoundException;
 import com.weeklyroster.rosterimport.dto.ExtractedRawSheet;
 import com.weeklyroster.rosterimport.dto.ExtractedRosterDTO;
 import com.weeklyroster.rosterimport.dto.HistoricalImportBatchDTO;
+import com.weeklyroster.rosterimport.dto.HistoricalImportBatchPageResponse;
 import com.weeklyroster.rosterimport.dto.ValidatedRosterFile;
 import com.weeklyroster.rosterimport.entity.HistoricalImportBatch;
 import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
@@ -23,6 +24,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,7 +59,9 @@ public class HistoricalImportStagingService {
         this.extractors = extractors;
         this.normalizationService = normalizationService;
         this.historicalImportRepository = historicalImportRepository;
-        this.objectMapper = objectMapper.copy().registerModule(new JavaTimeModule());
+        this.objectMapper = objectMapper.copy()
+                .registerModule(new JavaTimeModule())
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 
     @Transactional
@@ -151,6 +156,25 @@ public class HistoricalImportStagingService {
     }
 
     @Transactional(readOnly = true)
+    public HistoricalImportBatchPageResponse listBatchesPage(int page, int size, ImportBatchStatus status) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        PageRequest pageable = PageRequest.of(safePage, safeSize);
+        Page<HistoricalImportBatch> result = (status != null)
+                ? historicalImportRepository.findByStatusOrderByUploadedAtDesc(status, pageable)
+                : historicalImportRepository.findAllByOrderByUploadedAtDesc(pageable);
+        return new HistoricalImportBatchPageResponse(
+                result.getContent().stream().map(this::toDto).toList(),
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages(),
+                result.isFirst(),
+                result.isLast()
+        );
+    }
+
+    @Transactional(readOnly = true)
     public Optional<HistoricalImportBatchDTO> findLatestByChecksum(String sha256) {
         return historicalImportRepository.findBySourceSha256OrderByUploadedAtDesc(sha256)
                 .stream()
@@ -158,16 +182,16 @@ public class HistoricalImportStagingService {
                 .map(this::toDto);
     }
 
-    private HistoricalImportBatchDTO toDto(HistoricalImportBatch batch) {
+    public HistoricalImportBatchDTO toDto(HistoricalImportBatch batch) {
         ExtractedRosterDTO payload = readJson(batch.getExtractedPayloadJson(), ExtractedRosterDTO.class);
         RosterExtractionValidationResult validation = readJson(
                 batch.getValidationSummaryJson(), RosterExtractionValidationResult.class);
         return toDto(batch, payload, validation);
     }
 
-    private HistoricalImportBatchDTO toDto(HistoricalImportBatch batch,
-                                           ExtractedRosterDTO payload,
-                                           RosterExtractionValidationResult validation) {
+    public HistoricalImportBatchDTO toDto(HistoricalImportBatch batch,
+                                          ExtractedRosterDTO payload,
+                                          RosterExtractionValidationResult validation) {
         return new HistoricalImportBatchDTO(
                 batch.getId(),
                 batch.getBatchCode(),
@@ -185,7 +209,11 @@ public class HistoricalImportStagingService {
                 batch.getImportedAssignmentsCount(),
                 batch.getNotes(),
                 payload,
-                validation
+                validation,
+                batch.getVersion(),
+                batch.getRolledBackBy(),
+                batch.getRolledBackAt(),
+                batch.getRollbackReason()
         );
     }
 
@@ -204,7 +232,7 @@ public class HistoricalImportStagingService {
         return "HIB-" + ts + "-" + System.nanoTime();
     }
 
-    private String writeJson(Object obj) {
+    public String writeJson(Object obj) {
         try {
             return objectMapper.writeValueAsString(obj);
         } catch (JsonProcessingException e) {
@@ -212,7 +240,7 @@ public class HistoricalImportStagingService {
         }
     }
 
-    private <T> T readJson(String json, Class<T> type) {
+    public <T> T readJson(String json, Class<T> type) {
         if (json == null || json.isBlank()) {
             return null;
         }

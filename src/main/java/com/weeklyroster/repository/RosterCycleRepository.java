@@ -24,4 +24,12 @@ public interface RosterCycleRepository extends JpaRepository<RosterCycle, Long> 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "DELETE FROM roster_cycles WHERE id = :cycleId", nativeQuery = true)
     void deleteCycleByIdNative(@Param("cycleId") Long cycleId);
+
+    List<RosterCycle> findByImportBatchIdOrderByStartDateAsc(Long importBatchId);
+
+    long countByImportBatchId(Long importBatchId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "DELETE FROM roster_cycles WHERE id = :cycleId AND import_batch_id = :importBatchId", nativeQuery = true)
+    int deleteByIdAndImportBatchIdNative(@Param("cycleId") Long cycleId, @Param("importBatchId") Long importBatchId);
 }

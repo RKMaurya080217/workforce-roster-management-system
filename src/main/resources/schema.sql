@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS roster_cycles (
     unlocked_by VARCHAR(100),
     unlock_reason VARCHAR(500),
     working_days INT DEFAULT 6,
+    import_batch_id BIGINT NULL,
     CONSTRAINT uk_roster_cycles_dates UNIQUE (start_date, end_date),
     INDEX idx_cycle_dates (start_date, end_date)
 );
@@ -291,6 +292,7 @@ CREATE TABLE IF NOT EXISTS roster_generation_history (
     generation_attempt INT NOT NULL DEFAULT 1,
     generation_mode VARCHAR(30),
     working_days INT DEFAULT 6,
+    import_batch_id BIGINT NULL,
     quality_score INT DEFAULT 0,
     preference_score INT DEFAULT 0,
     continuity_score INT DEFAULT 0,
@@ -363,6 +365,11 @@ CREATE TABLE IF NOT EXISTS historical_import_batches (
     imported_cycles_count INT NOT NULL DEFAULT 0,
     imported_assignments_count INT NOT NULL DEFAULT 0,
     notes VARCHAR(500),
+    rolled_back_by VARCHAR(100),
+    rolled_back_at DATETIME(6),
+    rollback_reason VARCHAR(500),
+    imported_records_snapshot_json LONGTEXT,
+    version BIGINT NOT NULL DEFAULT 0,
     INDEX idx_hib_sha256 (source_sha256),
     INDEX idx_hib_status (status),
     INDEX idx_hib_uploaded_at (uploaded_at)

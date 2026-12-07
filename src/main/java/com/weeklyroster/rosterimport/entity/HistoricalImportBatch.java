@@ -75,6 +75,23 @@ public class HistoricalImportBatch {
     @Column(name = "notes", length = 500)
     private String notes;
 
+    @Column(name = "rolled_back_by", length = 100)
+    private String rolledBackBy;
+
+    @Column(name = "rolled_back_at")
+    private LocalDateTime rolledBackAt;
+
+    @Column(name = "rollback_reason", length = 500)
+    private String rollbackReason;
+
+    @Lob
+    @Column(name = "imported_records_snapshot_json", columnDefinition = "LONGTEXT")
+    private String importedRecordsSnapshotJson;
+
+    @Version
+    @Column(name = "version")
+    private Long version = 0L;
+
     public Long getId() {
         return id;
     }
@@ -209,5 +226,45 @@ public class HistoricalImportBatch {
 
     public void setNotes(String notes) {
         this.notes = notes;
+    }
+
+    public String getRolledBackBy() {
+        return rolledBackBy;
+    }
+
+    public void setRolledBackBy(String rolledBackBy) {
+        this.rolledBackBy = rolledBackBy;
+    }
+
+    public LocalDateTime getRolledBackAt() {
+        return rolledBackAt;
+    }
+
+    public void setRolledBackAt(LocalDateTime rolledBackAt) {
+        this.rolledBackAt = rolledBackAt;
+    }
+
+    public String getRollbackReason() {
+        return rollbackReason;
+    }
+
+    public void setRollbackReason(String rollbackReason) {
+        this.rollbackReason = rollbackReason;
+    }
+
+    public String getImportedRecordsSnapshotJson() {
+        return importedRecordsSnapshotJson;
+    }
+
+    public void setImportedRecordsSnapshotJson(String importedRecordsSnapshotJson) {
+        this.importedRecordsSnapshotJson = importedRecordsSnapshotJson;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 }

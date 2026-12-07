@@ -36,6 +36,7 @@ public class DataInitializer {
 			fixSqliteAuditActionCheckConstraint(jdbcTemplate);
 			migrateWorkingDaysColumns(jdbcTemplate);
 			migrateRosterAssignmentColumns(jdbcTemplate);
+			migrateHistoricalImportColumns(jdbcTemplate);
 			migrateEmployeeDatesColumns(jdbcTemplate);
 			migrateDateShiftPreferenceColumns(jdbcTemplate);
 			System.out.println(">>> SEED DATA EXECUTING <<<");
@@ -315,7 +316,10 @@ public class DataInitializer {
 			if (ddl == null) {
 				return;
 			}
-			if (ddl.contains("audit_action") && ddl.toLowerCase().contains("check") && !ddl.contains("ADMIN_RECOVERY_REQUESTED")) {
+			if (ddl.contains("audit_action") && ddl.toLowerCase().contains("check")
+					&& (!ddl.contains("ADMIN_RECOVERY_REQUESTED")
+							|| !ddl.contains("HISTORICAL_IMPORT_CONFIRMED")
+							|| !ddl.contains("HISTORICAL_IMPORT_ROLLED_BACK"))) {
 				System.out.println(">>> Migrating SQLite system_audit_logs to remove restrictive CHECK constraint <<<");
 				List<String> indexSqls = jdbcTemplate.query(
 						"SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='system_audit_logs' AND sql IS NOT NULL",
@@ -393,6 +397,12 @@ public class DataInitializer {
 			// Column already exists or table not yet created
 		}
 		try {
+			jdbcTemplate.execute("ALTER TABLE roster_cycles ADD COLUMN import_batch_id BIGINT NULL");
+			System.out.println(">>> Added import_batch_id column to roster_cycles <<<");
+		} catch (Exception ignored) {
+			// Column already exists or table not yet created
+		}
+		try {
 			jdbcTemplate.execute("ALTER TABLE roster_generation_history ADD COLUMN working_days INT DEFAULT 6");
 			System.out.println(">>> Added working_days column to roster_generation_history <<<");
 		} catch (Exception ignored) {
@@ -431,6 +441,24 @@ public class DataInitializer {
 		try {
 			jdbcTemplate.execute("ALTER TABLE date_shift_preferences ADD COLUMN preference_type VARCHAR(30) DEFAULT 'PREFERRED'");
 			System.out.println(">>> Added preference_type column to date_shift_preferences <<<");
+		} catch (Exception ignored) {}
+	}
+
+	private void migrateHistoricalImportColumns(org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+		String[] alters = {
+				"ALTER TABLE historical_import_batches ADD COLUMN rolled_back_by VARCHAR(100) NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN rolled_back_at DATETIME(6) NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN rollback_reason VARCHAR(500) NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN imported_records_snapshot_json LONGTEXT NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN version BIGINT DEFAULT 0"
+		};
+		for (String ddl : alters) {
+			try {
+				jdbcTemplate.execute(ddl);
+			} catch (Exception ignored) {}
+		}
+		try {
+			jdbcTemplate.update("UPDATE historical_import_batches SET version = 0 WHERE version IS NULL");
 		} catch (Exception ignored) {}
 	}
 }

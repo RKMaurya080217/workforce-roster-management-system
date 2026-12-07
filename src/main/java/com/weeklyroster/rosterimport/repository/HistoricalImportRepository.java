@@ -5,6 +5,8 @@ import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -24,4 +26,8 @@ public interface HistoricalImportRepository extends JpaRepository<HistoricalImpo
     boolean existsBySourceSha256AndStatus(String sourceSha256, ImportBatchStatus status);
 
     List<HistoricalImportBatch> findAllByOrderByUploadedAtDesc();
+
+    Page<HistoricalImportBatch> findAllByOrderByUploadedAtDesc(Pageable pageable);
+
+    Page<HistoricalImportBatch> findByStatusOrderByUploadedAtDesc(ImportBatchStatus status, Pageable pageable);
 }

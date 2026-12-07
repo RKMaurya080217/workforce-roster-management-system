@@ -133,13 +133,124 @@ public class RosterNormalizationService {
             }
         }
 
-        for (NormalizedRosterRowDTO row : allRows) {
-            switch (row.employeeMatch().status()) {
-                case UNMATCHED -> unmatchedEmployees++;
-                case AMBIGUOUS -> ambiguousEmployees++;
-                case FUZZY_SUGGESTION -> fuzzySuggestedEmployees++;
-                default -> {
+        return buildExtractedDto(
+                validatedFile.sanitizedFilename(),
+                validatedFile.sourceFormat(),
+                validatedFile.extractionMethod(),
+                sheetNames,
+                detectedDates,
+                allRows,
+                issues
+        );
+    }
+
+    /**
+     * Re-evaluates draft rows after Admin edits, reconstructing duplicate-row checks
+     * and validation summary counts without altering original row/cell provenance.
+     */
+    public ExtractedRosterDTO revalidateEditedRoster(ExtractedRosterDTO edited) {
+        List<ImportValidationIssue> issues = new ArrayList<>();
+        Set<LocalDate> detectedDates = new TreeSet<>();
+        Set<String> seenEmpDateKeys = new HashSet<>();
+
+        for (NormalizedRosterRowDTO row : edited.rows()) {
+            if (row.employeeMatch() == null || row.employeeMatch().matchedEmployeeId() == null) {
+                if (row.employeeMatch() == null) {
+                    issues.add(new ImportValidationIssue(
+                            ImportIssueCode.MISSING_EMPLOYEE, ImportIssueSeverity.ERROR,
+                            row.sheetName(), row.rowNumber(), 1, null, null,
+                            "Employee resolution is missing on row " + row.rowNumber()));
+                } else if (row.employeeMatch().status() == EmployeeMatchStatus.AMBIGUOUS) {
+                    issues.add(new ImportValidationIssue(
+                            ImportIssueCode.AMBIGUOUS_EMPLOYEE, ImportIssueSeverity.WARNING,
+                            row.sheetName(), row.rowNumber(), 1, "Employee", row.rawEmployeeName(),
+                            row.employeeMatch().warningMessage()));
+                } else {
+                    issues.add(new ImportValidationIssue(
+                            ImportIssueCode.UNKNOWN_EMPLOYEE, ImportIssueSeverity.WARNING,
+                            row.sheetName(), row.rowNumber(), 1, "Employee",
+                            displayEmp(row.rawEmployeeCode(), row.rawEmployeeName(), row.rawEmployeeEmail()),
+                            row.employeeMatch().warningMessage()));
                 }
+            }
+
+            String empKey = resolveEmployeeDuplicateKey(
+                    row.employeeMatch() != null ? row.employeeMatch()
+                            : new EmployeeMatchResult(EmployeeMatchStatus.UNMATCHED, null, null, null, 0.0, List.of(), null),
+                    row.rawEmployeeCode(), row.rawEmployeeEmail(), row.rawEmployeeName(), row.rowNumber());
+
+            for (NormalizedCellDTO cell : row.cells()) {
+                if (cell.parsedDate() != null) {
+                    detectedDates.add(cell.parsedDate());
+                    if (!seenEmpDateKeys.add(empKey + "::" + cell.parsedDate())) {
+                        issues.add(new ImportValidationIssue(
+                                ImportIssueCode.DUPLICATE_ROW, ImportIssueSeverity.WARNING,
+                                row.sheetName(), cell.rowNumber(), cell.columnIndex(), cell.dateHeaderRaw(), cell.rawValue(),
+                                "Duplicate assignment entry for employee '"
+                                        + displayEmp(row.rawEmployeeCode(), row.rawEmployeeName(), row.rawEmployeeEmail())
+                                        + "' on date " + cell.parsedDate()));
+                    }
+                } else {
+                    issues.add(new ImportValidationIssue(
+                            ImportIssueCode.INVALID_DATE, ImportIssueSeverity.ERROR,
+                            row.sheetName(), cell.rowNumber(), cell.columnIndex(), cell.dateHeaderRaw(), cell.dateHeaderRaw(),
+                            "Invalid or missing date on row " + cell.rowNumber()));
+                }
+
+                if (cell.validationStatus() == CellValidationStatus.BLANK) {
+                    issues.add(new ImportValidationIssue(
+                            ImportIssueCode.EMPTY_SHIFT_CELL, ImportIssueSeverity.INFO,
+                            row.sheetName(), cell.rowNumber(), cell.columnIndex(), cell.dateHeaderRaw(), cell.rawValue(),
+                            cell.warningMessage() != null ? cell.warningMessage() : "Empty shift cell"));
+                } else if (cell.validationStatus() != CellValidationStatus.VALID) {
+                    issues.add(new ImportValidationIssue(
+                            ImportIssueCode.UNKNOWN_SHIFT, ImportIssueSeverity.WARNING,
+                            row.sheetName(), cell.rowNumber(), cell.columnIndex(), cell.dateHeaderRaw(), cell.rawValue(),
+                            cell.warningMessage() != null ? cell.warningMessage()
+                                    : ("Unresolved shift value '" + cell.rawValue() + "'")));
+                }
+            }
+        }
+
+        return buildExtractedDto(
+                edited.sourceFilename(),
+                edited.sourceFormat(),
+                edited.extractionMethod(),
+                edited.sheetNames(),
+                detectedDates,
+                edited.rows(),
+                issues
+        );
+    }
+
+    private ExtractedRosterDTO buildExtractedDto(String sourceFilename,
+                                               com.weeklyroster.rosterimport.entity.ImportSourceFormat sourceFormat,
+                                               com.weeklyroster.rosterimport.entity.ImportExtractionMethod extractionMethod,
+                                               List<String> sheetNames,
+                                               Set<LocalDate> detectedDates,
+                                               List<NormalizedRosterRowDTO> allRows,
+                                               List<ImportValidationIssue> issues) {
+        int totalCells = 0;
+        int validCells = 0;
+        int reviewRequiredCells = 0;
+        int unknownShiftCells = 0;
+        int blankShiftCells = 0;
+        int unmatchedEmployees = 0;
+        int ambiguousEmployees = 0;
+        int fuzzySuggestedEmployees = 0;
+        int duplicateRowCount = 0;
+
+        for (NormalizedRosterRowDTO row : allRows) {
+            if (row.employeeMatch() != null) {
+                switch (row.employeeMatch().status()) {
+                    case UNMATCHED -> unmatchedEmployees++;
+                    case AMBIGUOUS -> ambiguousEmployees++;
+                    case FUZZY_SUGGESTION -> fuzzySuggestedEmployees++;
+                    default -> {
+                    }
+                }
+            } else {
+                unmatchedEmployees++;
             }
             for (NormalizedCellDTO cell : row.cells()) {
                 totalCells++;
@@ -182,9 +293,9 @@ public class RosterNormalizationService {
         );
 
         return new ExtractedRosterDTO(
-                validatedFile.sanitizedFilename(),
-                validatedFile.sourceFormat(),
-                validatedFile.extractionMethod(),
+                sourceFilename,
+                sourceFormat,
+                extractionMethod,
                 List.copyOf(sheetNames),
                 List.copyOf(detectedDates),
                 List.copyOf(allRows),
@@ -474,7 +585,40 @@ public class RosterNormalizationService {
         return rows;
     }
 
-    private NormalizedCellDTO normalizeShiftCell(String dateHeaderRaw,
+    public EmployeeCatalogIndex loadEmployeeCatalogIndex() {
+        return buildCatalogIndex(employeeRepository.findAllByOrderByIdAsc());
+    }
+
+    public NormalizedCellDTO normalizeEditedShiftCell(NormalizedCellDTO existing,
+                                                      LocalDate correctedDate,
+                                                      String correctedRawShiftValue,
+                                                      Boolean weeklyOff) {
+        String effectiveRaw = Boolean.TRUE.equals(weeklyOff)
+                ? "OFF"
+                : (correctedRawShiftValue != null ? correctedRawShiftValue : existing.rawValue());
+        LocalDate effectiveDate = correctedDate != null ? correctedDate : existing.parsedDate();
+        List<ImportValidationIssue> dummyIssues = new ArrayList<>();
+        NormalizedCellDTO normalized = normalizeShiftCell(
+                existing.dateHeaderRaw(), effectiveDate, existing.rowNumber(), existing.columnIndex(),
+                existing.sheetName(), effectiveRaw, dummyIssues);
+        String original = existing.originalRawValue() != null ? existing.originalRawValue() : existing.rawValue();
+        return new NormalizedCellDTO(
+                normalized.dateHeaderRaw(),
+                normalized.parsedDate(),
+                normalized.rowNumber(),
+                normalized.columnIndex(),
+                normalized.sheetName(),
+                normalized.rawValue(),
+                normalized.normalizedShift(),
+                normalized.normalizedCategory(),
+                normalized.validationStatus(),
+                normalized.warningMessage(),
+                original,
+                true
+        );
+    }
+
+    public NormalizedCellDTO normalizeShiftCell(String dateHeaderRaw,
                                                LocalDate parsedDate,
                                                int rowNumber,
                                                int columnNumber,

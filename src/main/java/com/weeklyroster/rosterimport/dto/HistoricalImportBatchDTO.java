@@ -26,6 +26,34 @@ public record HistoricalImportBatchDTO(
         int importedAssignmentsCount,
         String notes,
         ExtractedRosterDTO extractedRoster,
-        RosterExtractionValidationResult validationResult
+        RosterExtractionValidationResult validationResult,
+        Long version,
+        String rolledBackBy,
+        LocalDateTime rolledBackAt,
+        String rollbackReason
 ) {
+    public HistoricalImportBatchDTO(
+            Long id,
+            String batchCode,
+            String sourceFilename,
+            ImportSourceFormat sourceFormat,
+            String sourceSha256,
+            long fileSizeBytes,
+            ImportExtractionMethod extractionMethod,
+            ImportBatchStatus status,
+            String uploadedBy,
+            LocalDateTime uploadedAt,
+            String confirmedBy,
+            LocalDateTime confirmedAt,
+            int importedCyclesCount,
+            int importedAssignmentsCount,
+            String notes,
+            ExtractedRosterDTO extractedRoster,
+            RosterExtractionValidationResult validationResult
+    ) {
+        this(id, batchCode, sourceFilename, sourceFormat, sourceSha256, fileSizeBytes,
+                extractionMethod, status, uploadedBy, uploadedAt, confirmedBy, confirmedAt,
+                importedCyclesCount, importedAssignmentsCount, notes, extractedRoster,
+                validationResult, 0L, null, null, null);
+    }
 }

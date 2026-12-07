@@ -56,6 +56,9 @@ public class RosterCycle {
     @Column(name = "working_days")
     private Integer workingDays = 6;
 
+    @Column(name = "import_batch_id")
+    private Long importBatchId;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public LocalDate getStartDate() { return startDate; }
@@ -84,6 +87,8 @@ public class RosterCycle {
     public void setUnlockReason(String unlockReason) { this.unlockReason = unlockReason; }
     public Integer getWorkingDays() { return workingDays; }
     public void setWorkingDays(Integer workingDays) { this.workingDays = workingDays; }
+    public Long getImportBatchId() { return importBatchId; }
+    public void setImportBatchId(Long importBatchId) { this.importBatchId = importBatchId; }
 
     /**
      * BATCH 92: Authoritative calculation for effective working days (5 or 6). Defaults to 6.
