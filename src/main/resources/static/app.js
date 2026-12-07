@@ -293,7 +293,8 @@ const dom = {
     rosterVersions: document.getElementById("viewRosterVersions"),
     adminHolidays: document.getElementById("viewAdminHolidays"),
     adminWorkReport: document.getElementById("viewAdminWorkReport"),
-    adminWeeklyWorkSummary: document.getElementById("viewAdminWeeklyWorkSummary")
+    adminWeeklyWorkSummary: document.getElementById("viewAdminWeeklyWorkSummary"),
+    historicalImport: document.getElementById("viewHistoricalImport")
   }
 };
 
@@ -368,7 +369,8 @@ const ADMIN_PRIMARY_NAV = [
       { id: "shifts", route: "shift-capacity", label: "Shift Settings", icon: WRMS_ICONS.shifts },
       { id: "health", route: "roster-health", label: "Roster Health", icon: WRMS_ICONS.health },
       { id: "validation", route: "conflict-validator", label: "Conflict Validator", icon: WRMS_ICONS.validation },
-      { id: "rosterVersions", route: "roster-versions", label: "Roster Versions", icon: WRMS_ICONS.versions }
+      { id: "rosterVersions", route: "roster-versions", label: "Roster Versions", icon: WRMS_ICONS.versions },
+      { id: "historicalImport", route: "historical-import", label: "Historical Roster Import", icon: WRMS_ICONS.history }
     ]
   },
   { id: "employees", route: "employees", label: "Employees", icon: WRMS_ICONS.employees },
@@ -410,6 +412,7 @@ const ADMIN_MORE_NAV = [
   { id: "validation", route: "conflict-validator", label: "Conflict Validator", icon: WRMS_ICONS.validation },
   { id: "rosterVersions", route: "roster-versions", label: "Roster Versions", icon: WRMS_ICONS.versions },
   { id: "history", route: "roster-history", label: "Roster History", icon: WRMS_ICONS.history },
+  { id: "historicalImport", route: "historical-import", label: "Historical Roster Import", icon: WRMS_ICONS.history },
   { id: "adminHandovers", route: "shift-handovers", label: "Shift Handovers", icon: WRMS_ICONS.handovers },
   { id: "employeeReports", route: "employee-reports", label: "Employee Reports & Analytics", icon: WRMS_ICONS.analytics },
   { id: "exportCenter", route: "export-center", label: "Export Center", icon: WRMS_ICONS.exports },
@@ -2105,6 +2108,13 @@ function parseRouteTarget(target) {
       "work-summary": "adminWeeklyWorkSummary",
       "admin/weekly-work-summary": "adminWeeklyWorkSummary",
       "admin/reports/weekly-work-summary": "adminWeeklyWorkSummary",
+
+      "historicalImport": "historicalImport",
+      "historical-import": "historicalImport",
+      "historical_import": "historicalImport",
+      "roster-imports": "historicalImport",
+      "admin/historical-import": "historicalImport",
+      "admin/roster-imports": "historicalImport",
       
       "adminHandovers": "adminHandovers",
       "shift-handovers": "adminHandovers",
@@ -2212,6 +2222,7 @@ function parseRouteTarget(target) {
       adminHolidays: "#/holiday-calendar",
       adminWorkReport: "#/work-report",
       adminWeeklyWorkSummary: "#/weekly-work-summary",
+      historicalImport: "#/historical-import",
       employeeRosterDetail: "#/employee-roster",
       employeePreferenceDetail: "#/employee-preference"
     };
@@ -2488,6 +2499,7 @@ function updateTopbarTitle(pageId) {
     adminHolidays: { title: "Official Holiday Calendar & Configuration", bc: "Holidays" },
     adminWorkReport: { title: "Employee Work-Day & Attendance Audit Report", bc: "Work-Day Report" },
     adminWeeklyWorkSummary: { title: "Weekly Employee Work Summary", bc: "Weekly Work Summary" },
+    historicalImport: { title: "Historical Roster Import Workspace", bc: "Historical Roster Import" },
     employeeWorkspace: employeeTitles[currentTab] || { title: "Staff Self-Service Workspace", bc: "My Workspace" },
     employeeRosterDetail: { title: `${state.inspectedEmployeeName || 'Employee'} - Schedule`, bc: "Employee Roster" },
     employeePreferenceDetail: { title: `${state.inspectedEmployeeName || 'Employee'} - Shift Preferences`, bc: "Shift Preferences" }
@@ -2574,6 +2586,9 @@ async function loadActiveView() {
       break;
     case "adminWeeklyWorkSummary":
       if (typeof renderAdminWeeklyWorkSummaryView === "function") await renderAdminWeeklyWorkSummaryView();
+      break;
+    case "historicalImport":
+      if (typeof renderHistoricalImportView === "function") await renderHistoricalImportView();
       break;
     case "employeeWorkspace":
       await renderEmployeeWorkspaceView();
