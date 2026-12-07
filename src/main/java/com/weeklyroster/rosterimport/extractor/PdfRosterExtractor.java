@@ -177,7 +177,7 @@ public class PdfRosterExtractor implements RosterFileExtractor {
                             + " digital text chars) and requires OCR, but local Tesseract OCR is not installed or configured.";
                     documentIssues.add(new ImportValidationIssue(
                             ImportIssueCode.OCR_UNAVAILABLE,
-                            ImportIssueSeverity.WARNING,
+                            ImportIssueSeverity.ERROR,
                             sheetName,
                             1,
                             1,
@@ -209,7 +209,7 @@ public class PdfRosterExtractor implements RosterFileExtractor {
                     String warn = sheetName + " OCR did not execute: " + ocrResult.warningMessage();
                     documentIssues.add(new ImportValidationIssue(
                             ImportIssueCode.OCR_UNAVAILABLE,
-                            ImportIssueSeverity.WARNING,
+                            ImportIssueSeverity.ERROR,
                             sheetName,
                             1,
                             1,
@@ -254,7 +254,7 @@ public class PdfRosterExtractor implements RosterFileExtractor {
                 if (ocrTable.rows().isEmpty()) {
                     pageWarnings.add(new ImportValidationIssue(
                             ImportIssueCode.UNREADABLE_CONTENT,
-                            ImportIssueSeverity.WARNING,
+                            ImportIssueSeverity.ERROR,
                             sheetName,
                             1,
                             1,

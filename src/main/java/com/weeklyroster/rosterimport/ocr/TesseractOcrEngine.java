@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,10 +27,12 @@ public class TesseractOcrEngine implements OcrEngine {
 
     private static final Logger log = LoggerFactory.getLogger(TesseractOcrEngine.class);
     private static final String ENGINE_NAME = "Tesseract OCR";
+    private static final Pattern SAFE_LANGUAGE_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{2,16}(\\+[a-zA-Z0-9_]{2,16})*$");
 
     private final String configuredExecutable;
     private final String configuredTessdataDir;
     private final String language;
+    private final boolean validLanguageConfig;
     private final int timeoutSeconds;
 
     @Autowired
@@ -40,13 +43,15 @@ public class TesseractOcrEngine implements OcrEngine {
             @Value("${wrms.import.ocr.timeout-seconds:20}") int timeoutSeconds) {
         this.configuredExecutable = configuredExecutable != null ? configuredExecutable.trim() : "";
         this.configuredTessdataDir = configuredTessdataDir != null ? configuredTessdataDir.trim() : "";
-        this.language = (language == null || language.isBlank()) ? "eng" : language.trim();
+        String rawLang = (language == null || language.isBlank()) ? "eng" : language.trim();
+        this.validLanguageConfig = SAFE_LANGUAGE_PATTERN.matcher(rawLang).matches();
+        this.language = this.validLanguageConfig ? rawLang : "eng";
         this.timeoutSeconds = Math.max(5, Math.min(timeoutSeconds, 120));
     }
 
     @Override
     public boolean isAvailable() {
-        return resolveExecutable().isPresent();
+        return validLanguageConfig && resolveExecutable().isPresent();
     }
 
     @Override
@@ -99,7 +104,7 @@ public class TesseractOcrEngine implements OcrEngine {
             cmd.add(executableOpt.get());
             cmd.add(tempPng.toAbsolutePath().toString());
             cmd.add("stdout");
-            if (!configuredTessdataDir.isBlank()) {
+            if (isSafeDirectoryPath(configuredTessdataDir)) {
                 cmd.add("--tessdata-dir");
                 cmd.add(configuredTessdataDir);
             }
@@ -254,11 +259,27 @@ public class TesseractOcrEngine implements OcrEngine {
     }
 
     private boolean isExecutableResponding(String candidate) {
-        if (candidate == null || candidate.isBlank()) {
+        if (candidate == null || candidate.isBlank() || candidate.startsWith("-")
+                || candidate.indexOf('\n') >= 0 || candidate.indexOf('\r') >= 0 || candidate.indexOf('\0') >= 0) {
             return false;
         }
-        // Avoid probing arbitrary bare paths if explicit file path doesn't exist
-        if ((candidate.contains("\\") || candidate.contains("/")) && !Files.isRegularFile(Path.of(candidate))) {
+        String lowerName;
+        if (candidate.contains("\\") || candidate.contains("/")) {
+            Path p;
+            try {
+                p = Path.of(candidate).normalize();
+            } catch (Exception e) {
+                return false;
+            }
+            if (!Files.isRegularFile(p) || p.getFileName() == null) {
+                return false;
+            }
+            lowerName = p.getFileName().toString().toLowerCase(Locale.ROOT);
+        } else {
+            lowerName = candidate.toLowerCase(Locale.ROOT);
+        }
+        // Reject arbitrary non-tesseract binaries even if supplied via configuration
+        if (!"tesseract".equals(lowerName) && !"tesseract.exe".equals(lowerName)) {
             return false;
         }
         try {
@@ -270,6 +291,18 @@ public class TesseractOcrEngine implements OcrEngine {
             }
             return proc.exitValue() == 0;
         } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isSafeDirectoryPath(String dir) {
+        if (dir == null || dir.isBlank() || dir.startsWith("-")
+                || dir.indexOf('\n') >= 0 || dir.indexOf('\r') >= 0 || dir.indexOf('\0') >= 0) {
+            return false;
+        }
+        try {
+            return Files.isDirectory(Path.of(dir).normalize());
+        } catch (Exception e) {
             return false;
         }
     }

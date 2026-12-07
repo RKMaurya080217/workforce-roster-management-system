@@ -753,6 +753,14 @@
     const srcMeta = roster.sourceMetadata || null;
     const extractionWarnCodes = new Set(["OCR_UNAVAILABLE", "SCANNED_PAGE_REQUIRES_OCR", "LOW_CONFIDENCE_EXTRACTION", "UNREADABLE_CONTENT", "INCONSISTENT_TABLE", "UNSUPPORTED_LAYOUT"]);
     const extractionWarnings = (val.issues || []).filter(i => extractionWarnCodes.has(i.code));
+    const blockingPageIssues = new Set(
+      (val.issues || [])
+        .filter(i => i.severity === "ERROR" && (i.code === "OCR_UNAVAILABLE" || i.code === "SCANNED_PAGE_REQUIRES_OCR" || i.code === "UNREADABLE_CONTENT" || i.code === "UNSUPPORTED_LAYOUT"))
+        .map(i => i.sheetName || "")
+    );
+    const incompletePages = (roster.sourcePages || []).filter(p =>
+      (p.requiresOcr && !p.ocrExecuted) || p.extractedRowCount === 0 || blockingPageIssues.has(p.sourceLabel || `Page ${p.pageNumber}`)
+    );
 
     return `
       <div class="card hi-card">
@@ -768,6 +776,14 @@
             </p>
           </div>
         </div>
+
+        ${incompletePages.length > 0 ? `
+          <div class="hi-alert hi-alert-error" role="alert" style="margin-bottom:12px;">
+            <strong>Incomplete Source Extraction (${incompletePages.length} page(s) omitted or unparsed):</strong>
+            Confirmation is blocked to prevent saving partial historical rosters.
+            <ul class="hi-setup-list">${incompletePages.map(p => `<li><strong>${esc(p.sourceLabel || `Page ${p.pageNumber}`)}:</strong> ${esc(p.requiresOcr && !p.ocrExecuted ? "OCR did not execute" : "0 roster rows extracted")}${p.warningMessage ? ` — ${esc(p.warningMessage)}` : ""}</li>`).join("")}</ul>
+          </div>
+        ` : ""}
 
         ${extractionWarnings.length > 0 ? `
           <div class="hi-alert hi-alert-warn" role="status" style="margin-bottom:12px;">

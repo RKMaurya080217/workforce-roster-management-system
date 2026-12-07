@@ -10,6 +10,7 @@ import com.weeklyroster.rosterimport.dto.HistoricalImportConflictReportDTO;
 import com.weeklyroster.rosterimport.dto.HistoricalImportConflictReportDTO.*;
 import com.weeklyroster.rosterimport.dto.NormalizedCellDTO;
 import com.weeklyroster.rosterimport.dto.NormalizedRosterRowDTO;
+import com.weeklyroster.rosterimport.dto.SourcePageSummaryDTO;
 import com.weeklyroster.rosterimport.entity.HistoricalImportBatch;
 import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
 import com.weeklyroster.rosterimport.repository.HistoricalImportRepository;
@@ -65,8 +66,8 @@ public class HistoricalImportConflictValidationService {
 
     public HistoricalImportConflictReportDTO inspectBatchConflicts(HistoricalImportBatch batch) {
         ExtractedRosterDTO payload = stagingService.readJson(batch.getExtractedPayloadJson(), ExtractedRosterDTO.class);
-        if (payload == null || payload.rows() == null || payload.rows().isEmpty()) {
-            throw new BusinessException("Batch " + batch.getBatchCode() + " contains no extracted roster rows");
+        if (payload == null) {
+            throw new BusinessException("Batch " + batch.getBatchCode() + " contains no staged extraction payload");
         }
 
         List<ImportValidationIssue> draftIssues = new ArrayList<>();
@@ -74,6 +75,8 @@ public class HistoricalImportConflictValidationService {
         List<AssignmentConflictDTO> assignmentConflicts = new ArrayList<>();
         List<HolidayConflictDTO> holidayConflicts = new ArrayList<>();
         List<LeaveConflictDTO> leaveConflicts = new ArrayList<>();
+
+        checkIncompleteSourceExtraction(payload, draftIssues);
 
         Map<Long, Employee> employeeCache = new HashMap<>();
         for (Employee e : employeeRepository.findAllByOrderByIdAsc()) {
@@ -86,8 +89,9 @@ public class HistoricalImportConflictValidationService {
         Map<LocalDate, Integer> cycleAssignmentCountsByWeek = new TreeMap<>();
 
         List<ResolvedCell> validCellsToImport = new ArrayList<>();
+        List<NormalizedRosterRowDTO> rows = payload.rows() != null ? payload.rows() : List.of();
 
-        for (NormalizedRosterRowDTO row : payload.rows()) {
+        for (NormalizedRosterRowDTO row : rows) {
             EmployeeMatchResult match = row.employeeMatch();
             Long empId = match != null ? match.matchedEmployeeId() : null;
             Employee resolvedEmp = empId != null ? employeeCache.get(empId) : null;
@@ -345,7 +349,7 @@ public class HistoricalImportConflictValidationService {
                 batch.getStatus(),
                 batch.getVersion(),
                 canConfirm,
-                payload.rows().size(),
+                rows.size(),
                 proposedCycles.size(),
                 validCellsToImport.size(),
                 errors,
@@ -358,6 +362,81 @@ public class HistoricalImportConflictValidationService {
                 List.copyOf(draftIssues),
                 List.copyOf(proposedCycles)
         );
+    }
+
+    /**
+     * Blocks confirmation whenever source pages/images failed OCR or yielded unparsed/unreadable content,
+     * ensuring incomplete documents never silently commit partial historical rosters.
+     */
+    private void checkIncompleteSourceExtraction(ExtractedRosterDTO payload, List<ImportValidationIssue> draftIssues) {
+        Set<String> recordedKeys = new HashSet<>();
+        if (payload.sourcePages() != null) {
+            for (SourcePageSummaryDTO page : payload.sourcePages()) {
+                String label = (page.sourceLabel() != null && !page.sourceLabel().isBlank())
+                        ? page.sourceLabel()
+                        : ("Page " + page.pageNumber());
+                if (page.requiresOcr() && !page.ocrExecuted()) {
+                    String msg = label + " requires OCR but extraction did not run ("
+                            + (page.warningMessage() != null ? page.warningMessage() : "OCR engine unavailable")
+                            + "). Incomplete documents cannot be confirmed silently.";
+                    if (recordedKeys.add("OCR_UNAVAILABLE::" + label)) {
+                        draftIssues.add(new ImportValidationIssue(
+                                ImportIssueCode.OCR_UNAVAILABLE,
+                                ImportIssueSeverity.ERROR,
+                                label,
+                                0,
+                                0,
+                                null,
+                                null,
+                                msg
+                        ));
+                    }
+                } else if (page.extractedRowCount() == 0) {
+                    boolean hasUnparsedText = page.rawTextPreview() != null && !page.rawTextPreview().isBlank();
+                    ImportIssueCode code = hasUnparsedText ? ImportIssueCode.UNSUPPORTED_LAYOUT : ImportIssueCode.UNREADABLE_CONTENT;
+                    String msg = label + " produced 0 structured roster rows ("
+                            + (page.warningMessage() != null ? page.warningMessage()
+                                    : (hasUnparsedText ? "recognized text did not match a roster table layout"
+                                            : "page content was unreadable"))
+                            + "). Incomplete documents cannot be confirmed silently.";
+                    if (recordedKeys.add(code.name() + "::" + label)) {
+                        draftIssues.add(new ImportValidationIssue(
+                                code,
+                                ImportIssueSeverity.ERROR,
+                                label,
+                                0,
+                                0,
+                                null,
+                                null,
+                                msg
+                        ));
+                    }
+                }
+            }
+        }
+
+        if (payload.validationResult() != null && payload.validationResult().issues() != null) {
+            for (ImportValidationIssue issue : payload.validationResult().issues()) {
+                if (issue.code() == ImportIssueCode.OCR_UNAVAILABLE
+                        || issue.code() == ImportIssueCode.SCANNED_PAGE_REQUIRES_OCR
+                        || issue.code() == ImportIssueCode.UNREADABLE_CONTENT
+                        || issue.code() == ImportIssueCode.UNSUPPORTED_LAYOUT) {
+                    String sheetKey = issue.sheetName() != null ? issue.sheetName() : "";
+                    if (recordedKeys.add(issue.code().name() + "::" + sheetKey)) {
+                        draftIssues.add(new ImportValidationIssue(
+                                issue.code(),
+                                ImportIssueSeverity.ERROR,
+                                issue.sheetName(),
+                                issue.rowNumber(),
+                                issue.columnIndex(),
+                                issue.columnHeader(),
+                                issue.rawValue(),
+                                issue.message()
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     private void checkOverlappingPendingBatches(HistoricalImportBatch currentBatch,

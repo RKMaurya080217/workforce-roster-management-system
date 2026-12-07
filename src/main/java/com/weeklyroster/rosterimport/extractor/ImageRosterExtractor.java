@@ -110,7 +110,7 @@ public class ImageRosterExtractor implements RosterFileExtractor {
         if (table.rows().isEmpty()) {
             warnings.add(new ImportValidationIssue(
                     ImportIssueCode.UNREADABLE_CONTENT,
-                    ImportIssueSeverity.WARNING,
+                    ImportIssueSeverity.ERROR,
                     IMAGE_SHEET_NAME,
                     1,
                     1,
