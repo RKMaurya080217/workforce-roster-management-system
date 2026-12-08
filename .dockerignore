@@ -8,6 +8,19 @@ target/
 mvnw
 mvnw.cmd
 
+# Local databases, backups, and prebuilt release binaries
+data/
+backups/
+release/
+WRMS-Client-Release/
+*.db
+*.db-*
+*.sqlite*
+*.jar
+*.war
+run.bat
+WRMS_COMPLETE_API_DOCUMENTATION.md
+
 # Local environment & secrets
 .local/
 *.local
