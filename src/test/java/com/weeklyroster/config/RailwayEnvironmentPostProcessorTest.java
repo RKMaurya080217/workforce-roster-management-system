@@ -201,4 +201,20 @@ public class RailwayEnvironmentPostProcessorTest {
         assertEquals("railway", env.getProperty("spring.datasource.username"));
         assertEquals("super_custom_pass_789", env.getProperty("spring.datasource.password"));
     }
+
+    @Test
+    @DisplayName("12. Explicit SQLite SPRING_DATASOURCE_URL stays in local SQLite mode without misparsing as remote MySQL")
+    void testCustomSqliteUrlStaysInSqliteMode() {
+        ConfigurableEnvironment env = new StandardEnvironment();
+        env.getPropertySources().addFirst(new MapPropertySource("testCustomSqlite", Map.of(
+                "SPRING_DATASOURCE_URL", "jdbc:sqlite:/tmp/wrms-ci.db?busy_timeout=30000&journal_mode=WAL"
+        )));
+
+        RailwayEnvironmentPostProcessor processor = new RailwayEnvironmentPostProcessor();
+        processor.postProcessEnvironment(env, new SpringApplication());
+
+        assertEquals("jdbc:sqlite:/tmp/wrms-ci.db?busy_timeout=30000&journal_mode=WAL", env.getProperty("spring.datasource.url"));
+        assertEquals("org.hibernate.community.dialect.SQLiteDialect", env.getProperty("spring.jpa.database-platform"));
+        assertEquals("org.sqlite.JDBC", env.getProperty("spring.datasource.driver-class-name"));
+    }
 }

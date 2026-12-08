@@ -59,7 +59,8 @@ public class RailwayEnvironmentPostProcessor implements EnvironmentPostProcessor
                 "DB_URL",
                 "JDBC_DATABASE_URL"));
 
-        ParsedUrl parsedUrl = (rawUrl != null && !rawUrl.isBlank() && !rawUrl.contains("localhost:3306"))
+        boolean isSqliteRawUrl = rawUrl != null && rawUrl.toLowerCase(java.util.Locale.ROOT).startsWith("jdbc:sqlite:");
+        ParsedUrl parsedUrl = (rawUrl != null && !rawUrl.isBlank() && !isSqliteRawUrl && !rawUrl.contains("localhost:3306"))
                 ? parseMysqlUrl(rawUrl)
                 : null;
 

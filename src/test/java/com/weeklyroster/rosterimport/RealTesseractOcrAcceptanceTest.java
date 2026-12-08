@@ -87,6 +87,7 @@ class RealTesseractOcrAcceptanceTest {
     }
 
     @Test
+    @EnabledIf("isNativeTesseractAvailable")
     @WithMockUser(username = "admin", authorities = {"ROLE_ADMIN"})
     @DisplayName("Phase 8.2: Live Spring OcrEngine detects real local Tesseract binary and /capabilities returns ocrAvailable=true")
     void verifiesRealTesseractCapabilities() throws Exception {

@@ -52,8 +52,9 @@ jobs:
           for rpt in target/surefire-reports/*.txt; do
             [ -f "$rpt" ] || continue
             if grep -qE 'FAILURE!|ERROR!' "$rpt"; then
-              HEAD_LINE="$(grep -E 'Tests run:|FAILURE!|ERROR!' "$rpt" | head -n 4 | tr '\n' ' ' | sed 's/  */ /g')"
-              echo "::error title=Surefire Failure ($(basename "$rpt"))::${HEAD_LINE}"
+              CAUSE_LINE="$(grep -m 1 -E 'Exception|Assertion|Error:|Caused by:' "$rpt" | tr '\n' ' ' | cut -c1-350)"
+              HEAD_LINE="$(grep -E 'Tests run:' "$rpt" | head -n 1 | tr '\n' ' ')"
+              echo "::error title=Surefire Failure ($(basename "$rpt"))::${HEAD_LINE} | ${CAUSE_LINE}"
             fi
           done
 
@@ -131,6 +132,10 @@ jobs:
         if: always()
         run: |
           docker logs wrms-ci 2>&1 | tail -n 60 || true
+          if [ ! -f /tmp/ocr-runner.log ] || ! grep -q 'PHASE13_CONTAINER_ACCEPTANCE_ALL_PASSED=true' /tmp/ocr-runner.log; then
+            TAIL_LOG="$(docker logs wrms-ci 2>&1 | tail -n 12 | tr '\n' ' ' | cut -c1-400 || true)"
+            echo "::warning title=Container Debug Log::${TAIL_LOG}"
+          fi
           docker rm -f wrms-ci || true
           docker rmi -f wrms:ci-ocr || true
           rm -rf /tmp/wrms-ci-classes /tmp/wrms-cp.txt /tmp/mvn-test.log /tmp/ocr-runner.log
