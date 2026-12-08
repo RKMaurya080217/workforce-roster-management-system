@@ -121,7 +121,7 @@ jobs:
           set -e
 
           if [ "$RUNNER_EXIT" -ne 0 ]; then
-            ERR_SUMMARY="$(tail -n 15 /tmp/ocr-runner.log | tr '\n' ' ' | cut -c1-450 || true)"
+            ERR_SUMMARY="$(grep -E '^(RUNNER_FAILURE=|Caused by:|java\.|Assertion|CAPABILITIES_|CASE_|LINUX_OCR_CASE)' /tmp/ocr-runner.log | head -n 6 | tr '\n' ' ' | cut -c1-450 || true)"
             echo "::error title=Container OCR Runner Failed (exit=$RUNNER_EXIT)::${ERR_SUMMARY}"
             exit "$RUNNER_EXIT"
           fi
