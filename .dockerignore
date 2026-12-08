@@ -1,6 +1,7 @@
 ﻿# Git
 .git
 .gitignore
+.github/
 
 # Maven local build artifacts & caches
 target/

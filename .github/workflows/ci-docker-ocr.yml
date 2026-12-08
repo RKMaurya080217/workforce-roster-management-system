@@ -1,0 +1,106 @@
+name: WRMS Linux CI & Docker OCR Acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/historical-roster-import
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wrms-docker-ocr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-maven-and-docker-ocr-acceptance:
+    name: Maven Regression, Docker Build & Real Linux OCR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      - name: Record runner environment resources
+        run: |
+          free -m
+          df -h /
+          nproc
+
+      - name: Run full Maven regression suite (isolated test DB)
+        run: |
+          mvn -B test
+          mvn -B dependency:build-classpath -Dmdep.outputFile=/tmp/wrms-cp.txt -DincludeScope=test -q
+
+      - name: Build WRMS Docker image locally (no registry push)
+        run: |
+          docker build -t wrms:ci-ocr .
+          docker image inspect wrms:ci-ocr --format 'IMAGE_SIZE_BYTES={{.Size}}'
+
+      - name: Verify Java 17, Tesseract OCR, eng.traineddata & image hygiene
+        run: |
+          docker run --rm --entrypoint java wrms:ci-ocr -version
+          docker run --rm --entrypoint tesseract wrms:ci-ocr --version
+          docker run --rm --entrypoint sh wrms:ci-ocr -c "tesseract --list-langs 2>&1"
+          docker run --rm --entrypoint sh wrms:ci-ocr -c "find /usr/share/tesseract-ocr -name 'eng.traineddata' -ls"
+          docker run --rm --entrypoint sh wrms:ci-ocr -c "ls -la /app && test ! -e /app/data/wrms.db"
+
+      - name: Run container runtime, authenticated OCR acceptance & resource checks
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/wrms-ci-classes
+          javac -cp "$(cat /tmp/wrms-cp.txt)" -d /tmp/wrms-ci-classes .github/scripts/ContainerOcrAcceptanceRunner.java
+
+          CI_PASS="CiAdmin#Ocr2026!"
+          CI_JWT="ci-ephemeral-jwt-secret-key-for-docker-ocr-test-only-1234567890"
+
+          docker run -d --name wrms-ci --memory=1g -p 127.0.0.1:8080:8080 \
+            -e SPRING_DATASOURCE_URL="jdbc:sqlite:/tmp/wrms-ci.db?busy_timeout=30000&journal_mode=WAL" \
+            -e JWT_SECRET="$CI_JWT" \
+            -e ADMIN_USERNAME=ciadmin \
+            -e ADMIN_PASSWORD="$CI_PASS" \
+            -e ROSTER_AUTO_EMAIL_ENABLED=false \
+            wrms:ci-ocr
+
+          for i in $(seq 1 45); do
+            if curl -sf http://127.0.0.1:8080/api/public/health >/dev/null; then
+              echo "CONTAINER_READY_SECONDS=$((i * 2))"
+              break
+            fi
+            sleep 2
+            if [ "$i" -eq 45 ]; then
+              echo "Container failed to become ready within 90s"
+              docker logs wrms-ci
+              exit 1
+            fi
+          done
+
+          echo "=== /tmp BEFORE OCR ==="
+          docker exec wrms-ci sh -c "ls -la /tmp"
+
+          WRMS_CI_ADMIN_USER=ciadmin WRMS_CI_ADMIN_PASS="$CI_PASS" \
+            java -cp "/tmp/wrms-ci-classes:$(cat /tmp/wrms-cp.txt)" ContainerOcrAcceptanceRunner http://127.0.0.1:8080
+
+          echo "=== /tmp AFTER OCR (VERIFY NO LEAKED wrms-ocr* TEMP PNGS) ==="
+          docker exec wrms-ci ls -la /tmp
+          LEAKED_TEMP="$(docker exec wrms-ci find /tmp -maxdepth 1 -name 'wrms-ocr*' || true)"
+          test -z "$LEAKED_TEMP"
+
+          echo "=== CONTAINER STATS ==="
+          docker stats --no-stream wrms-ci
+
+      - name: Cleanup Docker container, image & temporary workspace
+        if: always()
+        run: |
+          docker logs wrms-ci 2>&1 | tail -n 60 || true
+          docker rm -f wrms-ci || true
+          docker rmi -f wrms:ci-ocr || true
+          rm -rf /tmp/wrms-ci-classes /tmp/wrms-cp.txt
