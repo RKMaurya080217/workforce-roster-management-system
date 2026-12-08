@@ -3,6 +3,7 @@ package com.weeklyroster.rosterimport.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.weeklyroster.config.DatabaseWriteCoordinator;
 import com.weeklyroster.exception.BusinessException;
 import com.weeklyroster.exception.ResourceNotFoundException;
 import com.weeklyroster.rosterimport.dto.ExtractedRosterDTO;
@@ -47,6 +48,7 @@ public class HistoricalImportStagingService {
     private final RosterNormalizationService normalizationService;
     private final HistoricalImportRepository historicalImportRepository;
     private final ObjectMapper objectMapper;
+    private final DatabaseWriteCoordinator databaseWriteCoordinator;
 
     @Autowired
     public HistoricalImportStagingService(
@@ -54,7 +56,8 @@ public class HistoricalImportStagingService {
             List<RosterFileExtractor> extractors,
             RosterNormalizationService normalizationService,
             HistoricalImportRepository historicalImportRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            @Autowired(required = false) DatabaseWriteCoordinator databaseWriteCoordinator) {
         this.fileValidationService = fileValidationService;
         this.extractors = extractors;
         this.normalizationService = normalizationService;
@@ -62,9 +65,18 @@ public class HistoricalImportStagingService {
         this.objectMapper = objectMapper.copy()
                 .registerModule(new JavaTimeModule())
                 .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        this.databaseWriteCoordinator = databaseWriteCoordinator;
     }
 
-    @Transactional
+    public HistoricalImportStagingService(
+            RosterFileValidationService fileValidationService,
+            List<RosterFileExtractor> extractors,
+            RosterNormalizationService normalizationService,
+            HistoricalImportRepository historicalImportRepository,
+            ObjectMapper objectMapper) {
+        this(fileValidationService, extractors, normalizationService, historicalImportRepository, objectMapper, null);
+    }
+
     public HistoricalImportBatchDTO stageImportStream(InputStream inputStream,
                                                       String originalFilename,
                                                       String declaredContentType,
@@ -74,7 +86,6 @@ public class HistoricalImportStagingService {
         return stageValidatedFile(validated, uploadedBy, notes);
     }
 
-    @Transactional
     public HistoricalImportBatchDTO stageImportBytes(byte[] rawBytes,
                                                      String originalFilename,
                                                      String declaredContentType,
@@ -87,15 +98,7 @@ public class HistoricalImportStagingService {
     private HistoricalImportBatchDTO stageValidatedFile(ValidatedRosterFile validated,
                                                           String uploadedBy,
                                                           String notes) {
-        List<HistoricalImportBatch> activeDuplicates = historicalImportRepository
-                .findBySourceSha256AndStatusInOrderByUploadedAtDesc(
-                        validated.sha256Hex(),
-                        List.of(ImportBatchStatus.PENDING_REVIEW, ImportBatchStatus.IMPORTED));
-        if (!activeDuplicates.isEmpty()) {
-            HistoricalImportBatch existing = activeDuplicates.get(0);
-            throw new DuplicateImportBatchException(
-                    existing.getBatchCode(), existing.getStatus(), validated.sha256Hex());
-        }
+        assertNoActiveDuplicate(validated.sha256Hex());
 
         String priorNonActiveCode = historicalImportRepository
                 .findBySourceSha256OrderByUploadedAtDesc(validated.sha256Hex())
@@ -111,6 +114,19 @@ public class HistoricalImportStagingService {
 
         RosterExtractionOutcome outcome = extractor.extractDetailed(validated);
         ExtractedRosterDTO extractedRoster = normalizationService.normalize(validated, outcome, priorNonActiveCode);
+
+        if (databaseWriteCoordinator != null) {
+            return databaseWriteCoordinator.executeTransactionalWrite(
+                    () -> persistStagedBatch(validated, extractedRoster, uploadedBy, notes));
+        }
+        return persistStagedBatch(validated, extractedRoster, uploadedBy, notes);
+    }
+
+    private HistoricalImportBatchDTO persistStagedBatch(ValidatedRosterFile validated,
+                                                        ExtractedRosterDTO extractedRoster,
+                                                        String uploadedBy,
+                                                        String notes) {
+        assertNoActiveDuplicate(validated.sha256Hex());
 
         LocalDateTime now = LocalDateTime.now(KOLKATA_ZONE);
         HistoricalImportBatch batch = new HistoricalImportBatch();
@@ -131,6 +147,18 @@ public class HistoricalImportStagingService {
 
         HistoricalImportBatch saved = historicalImportRepository.save(batch);
         return toDto(saved, extractedRoster, extractedRoster.validationResult());
+    }
+
+    private void assertNoActiveDuplicate(String sha256Hex) {
+        List<HistoricalImportBatch> activeDuplicates = historicalImportRepository
+                .findBySourceSha256AndStatusInOrderByUploadedAtDesc(
+                        sha256Hex,
+                        List.of(ImportBatchStatus.PENDING_REVIEW, ImportBatchStatus.IMPORTED));
+        if (!activeDuplicates.isEmpty()) {
+            HistoricalImportBatch existing = activeDuplicates.get(0);
+            throw new DuplicateImportBatchException(
+                    existing.getBatchCode(), existing.getStatus(), sha256Hex);
+        }
     }
 
     @Transactional(readOnly = true)
