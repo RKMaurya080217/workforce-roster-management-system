@@ -45,7 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:sqlite:target/test-wrms-p6-audit.db?busy_timeout=30000&journal_mode=WAL",
-        "wrms.dev.credential-mirror.enabled=false"
+        "wrms.dev.credential-mirror.enabled=false",
+        "wrms.import.ocr.tesseract-path=C:/nonexistent/phase6-unavailable-tesseract.exe"
 })
 class HistoricalImportPhase6AuditTest {
 

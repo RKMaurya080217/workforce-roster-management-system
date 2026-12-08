@@ -130,7 +130,7 @@ public final class ImageOrientationHelper {
         } else {
             return 1;
         }
-        ByteBuffer buf = ByteBuffer.wrap(data, tiffStart, limit - tiffStart).order(order);
+        ByteBuffer buf = ByteBuffer.wrap(data, tiffStart, limit - tiffStart).slice().order(order);
         if (buf.capacity() < 8) {
             return 1;
         }

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.slf4j.Logger;
@@ -28,6 +29,8 @@ public class TesseractOcrEngine implements OcrEngine {
     private static final Logger log = LoggerFactory.getLogger(TesseractOcrEngine.class);
     private static final String ENGINE_NAME = "Tesseract OCR";
     private static final Pattern SAFE_LANGUAGE_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{2,16}(\\+[a-zA-Z0-9_]{2,16})*$");
+    private static final Pattern OSD_ROTATE_PATTERN = Pattern.compile("Rotate:\\s*(90|180|270)");
+    private static final Pattern OSD_CONF_PATTERN = Pattern.compile("Orientation confidence:\\s*([0-9]+(?:\\.[0-9]+)?)");
 
     private final String configuredExecutable;
     private final String configuredTessdataDir;
@@ -100,50 +103,30 @@ public class TesseractOcrEngine implements OcrEngine {
                 return OcrResult.unavailable(ENGINE_NAME, "Failed to encode image buffer for local OCR processing.");
             }
 
-            List<String> cmd = new ArrayList<>();
-            cmd.add(executableOpt.get());
-            cmd.add(tempPng.toAbsolutePath().toString());
-            cmd.add("stdout");
-            if (isSafeDirectoryPath(configuredTessdataDir)) {
-                cmd.add("--tessdata-dir");
-                cmd.add(configuredTessdataDir);
+            OcrResult initial = runSingleTsvPass(executableOpt.get(), tempPng, sourceLabel);
+            if (initial.executed() && (initial.lines().isEmpty() || initial.averageConfidence() < 0.65d)) {
+                int rotateCw = detectOsdRotationCw(executableOpt.get(), tempPng);
+                if (rotateCw == 90 || rotateCw == 180 || rotateCw == 270) {
+                    int exifCode = (rotateCw == 90) ? 6 : (rotateCw == 180 ? 3 : 8);
+                    BufferedImage upright = ensureRgbImage(ImageOrientationHelper.applyExifOrientation(rgbImage, exifCode));
+                    Path rotatedPng = Files.createTempFile("wrms-ocr-rot-", ".png");
+                    try {
+                        if (ImageIO.write(upright, "png", rotatedPng.toFile())) {
+                            OcrResult retried = runSingleTsvPass(executableOpt.get(), rotatedPng, sourceLabel);
+                            if (retried.executed() && !retried.lines().isEmpty()
+                                    && retried.averageConfidence() > initial.averageConfidence()) {
+                                return retried;
+                            }
+                        }
+                    } finally {
+                        try {
+                            Files.deleteIfExists(rotatedPng);
+                        } catch (IOException ignored) {
+                        }
+                    }
+                }
             }
-            cmd.add("-l");
-            cmd.add(language);
-            cmd.add("--psm");
-            cmd.add("6");
-            cmd.add("tsv");
-
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            pb.redirectErrorStream(false);
-            Process process = pb.start();
-
-            StringBuilder stdoutBuf = new StringBuilder();
-            StringBuilder stderrBuf = new StringBuilder();
-            Thread outReader = new Thread(() -> readStreamBounded(process.getInputStream(), stdoutBuf, 2_000_000));
-            Thread errReader = new Thread(() -> readStreamBounded(process.getErrorStream(), stderrBuf, 64_000));
-            outReader.start();
-            errReader.start();
-
-            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                outReader.join(1000);
-                errReader.join(1000);
-                return OcrResult.unavailable(ENGINE_NAME,
-                        "OCR timed out after " + timeoutSeconds + " seconds while processing '" + sourceLabel + "'.");
-            }
-            outReader.join(2000);
-            errReader.join(2000);
-
-            int exitCode = process.exitValue();
-            if (exitCode != 0) {
-                log.warn("Tesseract OCR exited with code {} for '{}': {}", exitCode, sourceLabel, stderrBuf);
-                return OcrResult.unavailable(ENGINE_NAME,
-                        "Local OCR engine failed while analyzing image (exit code " + exitCode + ").");
-            }
-
-            return parseTsvOutput(stdoutBuf.toString());
+            return initial;
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
             return OcrResult.unavailable(ENGINE_NAME, "OCR execution was interrupted.");
@@ -158,6 +141,92 @@ public class TesseractOcrEngine implements OcrEngine {
                 }
             }
         }
+    }
+
+    private OcrResult runSingleTsvPass(String executable, Path pngPath, String sourceLabel)
+            throws IOException, InterruptedException {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(executable);
+        cmd.add(pngPath.toAbsolutePath().toString());
+        cmd.add("stdout");
+        if (isSafeDirectoryPath(configuredTessdataDir)) {
+            cmd.add("--tessdata-dir");
+            cmd.add(configuredTessdataDir);
+        }
+        cmd.add("-l");
+        cmd.add(language);
+        cmd.add("--psm");
+        cmd.add("6");
+        cmd.add("tsv");
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.redirectErrorStream(false);
+        Process process = pb.start();
+
+        StringBuilder stdoutBuf = new StringBuilder();
+        StringBuilder stderrBuf = new StringBuilder();
+        Thread outReader = new Thread(() -> readStreamBounded(process.getInputStream(), stdoutBuf, 2_000_000));
+        Thread errReader = new Thread(() -> readStreamBounded(process.getErrorStream(), stderrBuf, 64_000));
+        outReader.start();
+        errReader.start();
+
+        boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+        if (!finished) {
+            process.destroyForcibly();
+            outReader.join(1000);
+            errReader.join(1000);
+            return OcrResult.unavailable(ENGINE_NAME,
+                    "OCR timed out after " + timeoutSeconds + " seconds while processing '" + sourceLabel + "'.");
+        }
+        outReader.join(2000);
+        errReader.join(2000);
+
+        int exitCode = process.exitValue();
+        if (exitCode != 0) {
+            log.warn("Tesseract OCR exited with code {} for '{}': {}", exitCode, sourceLabel, stderrBuf);
+            return OcrResult.unavailable(ENGINE_NAME,
+                    "Local OCR engine failed while analyzing image (exit code " + exitCode + ").");
+        }
+        return parseTsvOutput(stdoutBuf.toString());
+    }
+
+    private int detectOsdRotationCw(String executable, Path pngPath) {
+        try {
+            List<String> cmd = new ArrayList<>();
+            cmd.add(executable);
+            cmd.add(pngPath.toAbsolutePath().toString());
+            cmd.add("stdout");
+            if (isSafeDirectoryPath(configuredTessdataDir)) {
+                cmd.add("--tessdata-dir");
+                cmd.add(configuredTessdataDir);
+            }
+            cmd.add("--psm");
+            cmd.add("0");
+            Process proc = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            StringBuilder out = new StringBuilder();
+            Thread reader = new Thread(() -> readStreamBounded(proc.getInputStream(), out, 32_000));
+            reader.start();
+            if (!proc.waitFor(Math.min(timeoutSeconds, 8), TimeUnit.SECONDS)) {
+                proc.destroyForcibly();
+                reader.join(1000);
+                return 0;
+            }
+            reader.join(1000);
+            if (proc.exitValue() != 0) {
+                return 0;
+            }
+            String text = out.toString();
+            Matcher rotM = OSD_ROTATE_PATTERN.matcher(text);
+            Matcher confM = OSD_CONF_PATTERN.matcher(text);
+            if (rotM.find()) {
+                double orientConf = confM.find() ? parseDoubleSafe(confM.group(1), 0.0d) : 0.0d;
+                if (orientConf >= 1.2d) {
+                    return Integer.parseInt(rotM.group(1));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return 0;
     }
 
     OcrResult parseTsvOutput(String tsv) {

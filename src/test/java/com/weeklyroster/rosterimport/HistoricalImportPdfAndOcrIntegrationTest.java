@@ -11,6 +11,7 @@ import com.weeklyroster.repository.RosterAssignmentRepository;
 import com.weeklyroster.repository.RosterCycleRepository;
 import com.weeklyroster.rosterimport.entity.HistoricalImportBatch;
 import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
+import com.weeklyroster.rosterimport.ocr.OcrEngine;
 import com.weeklyroster.rosterimport.repository.HistoricalImportRepository;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -64,6 +65,9 @@ class HistoricalImportPdfAndOcrIntegrationTest {
 
     @Autowired
     private RosterAssignmentRepository assignmentRepository;
+
+    @Autowired(required = false)
+    private OcrEngine ocrEngine;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -256,14 +260,21 @@ class HistoricalImportPdfAndOcrIntegrationTest {
                 .andExpect(jsonPath("$.extractedRoster.validationResult.valid").value(false))
                 .andExpect(jsonPath("$.extractedRoster.sourcePages[0].rawTextPreview", containsString("Company Notice")));
 
-        // Verify valid PNG rejected cleanly when local OCR is unavailable instead of faking data
+        // Verify valid blank PNG: refuses with 400 when OCR unavailable, or flags UNREADABLE_CONTENT ERROR when real OCR executes
         BufferedImage img = new BufferedImage(120, 80, BufferedImage.TYPE_INT_RGB);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         ImageIO.write(img, "png", baos);
-        mockMvc.perform(multipart("/api/admin/roster-imports/upload")
+        var pngResult = mockMvc.perform(multipart("/api/admin/roster-imports/upload")
                         .file(new MockMultipartFile("file", "screen.png", "image/png", baos.toByteArray())))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("OCR")));
+                .andReturn();
+        if (ocrEngine != null && ocrEngine.isAvailable()) {
+            assertEquals(201, pngResult.getResponse().getStatus());
+            JsonNode pngNode = objectMapper.readTree(pngResult.getResponse().getContentAsString());
+            assertFalse(pngNode.get("extractedRoster").get("validationResult").get("valid").asBoolean());
+        } else {
+            assertEquals(400, pngResult.getResponse().getStatus());
+            assertTrue(pngResult.getResponse().getContentAsString().contains("OCR"));
+        }
 
         // Verify existing sync endpoint intact
         mockMvc.perform(post("/api/admin/employees/sync/preview")
