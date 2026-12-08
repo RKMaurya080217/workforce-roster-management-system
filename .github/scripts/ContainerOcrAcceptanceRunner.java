@@ -128,7 +128,7 @@ public class ContainerOcrAcceptanceRunner {
         JsonNode batch = uploadBytes("ci_regression.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8), "CI CSV regression");
         long elapsed = System.currentTimeMillis() - start;
         assertTrue("CSV".equals(batch.path("sourceFormat").asText()), "Expected CSV sourceFormat");
-        assertTrue("DETERMINISTIC_CSV".equals(batch.path("extractionMethod").asText()), "Expected DETERMINISTIC_CSV");
+        assertTrue("CSV_PARSER".equals(batch.path("extractionMethod").asText()), "Expected CSV_PARSER");
         confirmAndRollback(batch, 2, "CI CSV regression rollback");
         System.out.println("CASE_CSV_REGRESSION=PASSED durationMs=" + elapsed);
     }

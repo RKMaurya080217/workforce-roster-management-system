@@ -38,6 +38,12 @@ jobs:
           DISK_LINE="$(df -h / | awk 'NR==2 {print "size=" $2 " avail=" $4}')"
           echo "::notice title=Runner Resources::CPU=$(nproc) $MEM_LINE Disk=($DISK_LINE)"
 
+      - name: Run focused Historical Import & Portability Maven suites (isolated test DB)
+        run: |
+          mvn -B test -Dtest="com.weeklyroster.rosterimport.*Test,RailwayEnvironmentPostProcessorTest,RailwayProductionStartupTest" | tee /tmp/mvn-focused.log
+          FOCUSED_LINE="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-focused.log | tail -n 1 || true)"
+          echo "::notice title=Focused Import & Portability Suites::${FOCUSED_LINE}"
+
       - name: Run full Maven regression suite (isolated test DB)
         id: maven_test
         run: |
@@ -135,7 +141,7 @@ jobs:
           echo "::notice title=Container Runtime & Stats::${STATS_LINE} ${CAPS}"
           while IFS= read -r line; do
             echo "::notice title=Linux OCR Result::${line}"
-          done < <(grep -E '^(CASE_|LINUX_OCR_CASE |CONCURRENT_2_UPLOADS=|PHASE13_CONTAINER_ACCEPTANCE_ALL_PASSED=)' /tmp/ocr-runner.log | head -n 15)
+          done < <(grep -E '^(CASE_|LINUX_OCR_CASE |CONCURRENT_2_UPLOADS=|PHASE13_CONTAINER_ACCEPTANCE_ALL_PASSED=)' /tmp/ocr-runner.log | head -n 25)
 
       - name: Cleanup Docker container, image & temporary workspace
         if: always()
