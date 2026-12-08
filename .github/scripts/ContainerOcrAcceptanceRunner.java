@@ -54,7 +54,14 @@ public class ContainerOcrAcceptanceRunner {
         String baseUrl = args.length > 0 ? args[0] : System.getProperty("wrms.ci.baseUrl", "http://127.0.0.1:8080");
         String user = System.getenv().getOrDefault("WRMS_CI_ADMIN_USER", "ciadmin");
         String pass = System.getenv().getOrDefault("WRMS_CI_ADMIN_PASS", "CiAdmin#Ocr2026!");
-        new ContainerOcrAcceptanceRunner(baseUrl, user, pass).runAll();
+        try {
+            new ContainerOcrAcceptanceRunner(baseUrl, user, pass).runAll();
+        } catch (Throwable t) {
+            System.out.println("RUNNER_FAILURE=" + t.getClass().getName() + ": " + t.getMessage());
+            t.printStackTrace(System.out);
+            if (t instanceof Exception e) throw e;
+            throw new RuntimeException(t);
+        }
     }
 
     public void runAll() throws Exception {

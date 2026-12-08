@@ -114,8 +114,17 @@ jobs:
             fi
           done
 
+          set +e
           WRMS_CI_ADMIN_USER=ciadmin WRMS_CI_ADMIN_PASS="$CI_PASS" \
             java -cp "/tmp/wrms-ci-classes:$(cat /tmp/wrms-cp.txt)" ContainerOcrAcceptanceRunner http://127.0.0.1:8080 | tee /tmp/ocr-runner.log
+          RUNNER_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RUNNER_EXIT" -ne 0 ]; then
+            ERR_SUMMARY="$(tail -n 15 /tmp/ocr-runner.log | tr '\n' ' ' | cut -c1-450 || true)"
+            echo "::error title=Container OCR Runner Failed (exit=$RUNNER_EXIT)::${ERR_SUMMARY}"
+            exit "$RUNNER_EXIT"
+          fi
 
           LEAKED_TEMP="$(docker exec wrms-ci find /tmp -maxdepth 1 -name 'wrms-ocr*' || true)"
           test -z "$LEAKED_TEMP"
