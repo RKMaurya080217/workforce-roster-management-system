@@ -42,7 +42,7 @@ jobs:
         run: |
           set -o pipefail
           mvn -B test -Dtest="com.weeklyroster.rosterimport.*Test,RailwayEnvironmentPostProcessorTest,RailwayProductionStartupTest" | tee /tmp/mvn-focused.log
-          FOCUSED_LINE="$(grep -E '^\[INFO\] Tests run: [0-9]+, Failures:' /tmp/mvn-focused.log | tail -n 1 || true)"
+          FOCUSED_LINE="$(grep -A 2 '^\[INFO\] Results:' /tmp/mvn-focused.log | grep 'Tests run:' | tail -n 1 || true)"
           echo "::notice title=Focused Import & Portability Suites::${FOCUSED_LINE}"
 
       - name: Run full Maven regression suite (isolated test DB)
