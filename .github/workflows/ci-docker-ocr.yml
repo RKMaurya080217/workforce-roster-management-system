@@ -40,8 +40,9 @@ jobs:
 
       - name: Run focused Historical Import & Portability Maven suites (isolated test DB)
         run: |
+          set -o pipefail
           mvn -B test -Dtest="com.weeklyroster.rosterimport.*Test,RailwayEnvironmentPostProcessorTest,RailwayProductionStartupTest" | tee /tmp/mvn-focused.log
-          FOCUSED_LINE="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-focused.log | tail -n 1 || true)"
+          FOCUSED_LINE="$(grep -E '^\[INFO\] Tests run: [0-9]+, Failures:' /tmp/mvn-focused.log | tail -n 1 || true)"
           echo "::notice title=Focused Import & Portability Suites::${FOCUSED_LINE}"
 
       - name: Run full Maven regression suite (isolated test DB)
@@ -127,8 +128,10 @@ jobs:
           set -e
 
           if [ "$RUNNER_EXIT" -ne 0 ]; then
-            ERR_SUMMARY="$(grep -E '^(RUNNER_FAILURE=|Caused by:|java\.|Assertion|CAPABILITIES_|CASE_|LINUX_OCR_CASE)' /tmp/ocr-runner.log | head -n 6 | tr '\n' ' ' | cut -c1-450 || true)"
-            echo "::error title=Container OCR Runner Failed (exit=$RUNNER_EXIT)::${ERR_SUMMARY}"
+            FAIL_MSG="$(grep '^RUNNER_FAILURE=' /tmp/ocr-runner.log | head -n 1 | cut -c1-450 || true)"
+            PASSED_CASES="$(grep -E '^(CASE_|LINUX_OCR_CASE |CONCURRENT_)' /tmp/ocr-runner.log | tr '\n' ' | ' | cut -c1-450 || true)"
+            echo "::error title=Container OCR Runner Failed (exit=$RUNNER_EXIT)::${FAIL_MSG:-No RUNNER_FAILURE captured}"
+            echo "::warning title=Container Completed Before Failure::${PASSED_CASES:-None}"
             exit "$RUNNER_EXIT"
           fi
 
