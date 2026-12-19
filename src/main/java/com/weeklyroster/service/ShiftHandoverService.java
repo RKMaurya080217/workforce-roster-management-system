@@ -27,6 +27,9 @@ public class ShiftHandoverService {
     private final EmployeeActivityLogService activityLogService;
     private final AuditService auditService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.weeklyroster.repository.RosterAssignmentRepository assignmentRepository;
+
     public ShiftHandoverService(ShiftHandoverRepository handoverRepository,
                                 ShiftRepository shiftRepository,
                                 EmployeeRepository employeeRepository,
@@ -67,12 +70,57 @@ public class ShiftHandoverService {
         if (employeeId == null) {
             return List.of();
         }
+        Employee viewer = employeeRepository.findById(employeeId).orElse(null);
         return handoverRepository.findTop20ByOrderByHandoverDateDescCreatedAtDesc().stream()
-                .filter(h -> (h.getFromEmployee() != null && employeeId.equals(h.getFromEmployee().getId()))
-                        || h.getToEmployee() == null
-                        || employeeId.equals(h.getToEmployee().getId()))
+                .filter(h -> canEmployeeViewHandover(h, employeeId, viewer))
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public boolean canEmployeeViewHandoverById(Long handoverId, Employee viewer) {
+        if (handoverId == null || viewer == null || viewer.getId() == null) {
+            return false;
+        }
+        return handoverRepository.findById(handoverId)
+                .map(h -> canEmployeeViewHandover(h, viewer.getId(), viewer))
+                .orElse(false);
+    }
+
+    private boolean canEmployeeViewHandover(ShiftHandover h, Long viewerId, Employee viewer) {
+        if (h == null || viewerId == null) {
+            return false;
+        }
+        if (h.getFromEmployee() != null && viewerId.equals(h.getFromEmployee().getId())) {
+            return true;
+        }
+        if (h.getToEmployee() != null) {
+            return viewerId.equals(h.getToEmployee().getId());
+        }
+        // Open handover (toEmployee == null): restrict to matching team/department and relevant shift date
+        if (viewer == null) {
+            return false;
+        }
+        Employee from = h.getFromEmployee();
+        if (from != null) {
+            if (from.isDevelopmentTeam() != viewer.isDevelopmentTeam()) {
+                return false;
+            }
+            if (from.getDepartment() != null && !from.getDepartment().isBlank()) {
+                if (viewer.getDepartment() == null || !from.getDepartment().equalsIgnoreCase(viewer.getDepartment())) {
+                    return false;
+                }
+            }
+        }
+        if (assignmentRepository != null && h.getHandoverDate() != null) {
+            LocalDate handoverDate = h.getHandoverDate();
+            List<RosterAssignment> nearbyAssignments = assignmentRepository.findByEmployeeIdAndRosterDateBetween(
+                    viewerId, handoverDate, handoverDate.plusDays(1));
+            return nearbyAssignments.stream().anyMatch(a ->
+                    !a.isWeeklyOff() && !a.isOnLeave()
+                            && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF);
+        }
+        return true;
     }
 
     @Transactional(readOnly = true)

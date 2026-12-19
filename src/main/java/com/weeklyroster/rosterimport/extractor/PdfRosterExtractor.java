@@ -50,6 +50,9 @@ public class PdfRosterExtractor implements RosterFileExtractor {
     private static final float DEFAULT_RENDER_DPI = 200.0f;
     private static final long DEFAULT_MAX_RENDER_PIXELS = 24_000_000L;
 
+    private static final double MAX_PDF_PAGE_POINTS = 14_400.0d;
+    private static final float MIN_SAFE_RENDER_DPI = 36.0f;
+
     private final OcrEngine ocrEngine;
     private final int maxPdfPages;
     private final int minDigitalCharsPerPage;
@@ -177,6 +180,34 @@ public class PdfRosterExtractor implements RosterFileExtractor {
                             + " digital text chars) and requires OCR, but local Tesseract OCR is not installed or configured.";
                     documentIssues.add(new ImportValidationIssue(
                             ImportIssueCode.OCR_UNAVAILABLE,
+                            ImportIssueSeverity.ERROR,
+                            sheetName,
+                            1,
+                            1,
+                            null,
+                            null,
+                            warn
+                    ));
+                    sourcePages.add(new SourcePageSummaryDTO(
+                            pageNum,
+                            sheetName,
+                            "OCR",
+                            true,
+                            false,
+                            ImportConfidenceLevel.UNKNOWN,
+                            null,
+                            0,
+                            warn,
+                            ""
+                    ));
+                    continue;
+                }
+
+                if (isPageDimensionUnsafe(page, maxRenderPixels)) {
+                    String warn = sheetName + " skipped OCR: PDF page dimensions exceed safe rendering limits ("
+                            + formatPageDimensions(page) + ").";
+                    documentIssues.add(new ImportValidationIssue(
+                            ImportIssueCode.UNREADABLE_CONTENT,
                             ImportIssueSeverity.ERROR,
                             sheetName,
                             1,
@@ -347,6 +378,32 @@ public class PdfRosterExtractor implements RosterFileExtractor {
         }
     }
 
+    private boolean isPageDimensionUnsafe(PDPage page, long maxPixels) {
+        PDRectangle box = page.getMediaBox();
+        if (box == null) {
+            return false;
+        }
+        double widthPt = box.getWidth();
+        double heightPt = box.getHeight();
+        if (!Double.isFinite(widthPt) || !Double.isFinite(heightPt) || widthPt <= 0 || heightPt <= 0) {
+            return true;
+        }
+        if (widthPt > MAX_PDF_PAGE_POINTS || heightPt > MAX_PDF_PAGE_POINTS) {
+            return true;
+        }
+        double minWidthPx = (widthPt / 72.0d) * MIN_SAFE_RENDER_DPI;
+        double minHeightPx = (heightPt / 72.0d) * MIN_SAFE_RENDER_DPI;
+        return (minWidthPx * minHeightPx) > maxPixels;
+    }
+
+    private String formatPageDimensions(PDPage page) {
+        PDRectangle box = page.getMediaBox();
+        if (box == null) {
+            return "unknown";
+        }
+        return Math.round(box.getWidth()) + "x" + Math.round(box.getHeight()) + " pt";
+    }
+
     private float computeSafeRenderDpi(PDPage page, float targetDpi, long maxPixels) {
         PDRectangle box = page.getMediaBox();
         if (box == null || box.getWidth() <= 0 || box.getHeight() <= 0) {
@@ -359,7 +416,7 @@ public class PdfRosterExtractor implements RosterFileExtractor {
             return targetDpi;
         }
         double scale = Math.sqrt(maxPixels / Math.max(1.0d, projectedPixels));
-        return Math.max(72.0f, (float) (targetDpi * scale));
+        return Math.max(1.0f, (float) (targetDpi * scale));
     }
 
     private boolean pageHasRasterImage(PDPage page) {

@@ -86,7 +86,10 @@ public class Batch46ResponsiveAndExportIntegrationTest {
         when(rosterService.exportImage(101L)).thenReturn(samplePng);
         when(rosterService.cycle(101L)).thenReturn(mockCycle);
 
-        ResponseEntity<byte[]> response = rosterController.exportImage(101L);
+        org.springframework.security.core.Authentication adminAuth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        "admin", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN")));
+        ResponseEntity<byte[]> response = rosterController.exportImage(101L, adminAuth);
 
         assertNotNull(response);
         assertEquals(200, response.getStatusCode().value());
@@ -105,7 +108,10 @@ public class Batch46ResponsiveAndExportIntegrationTest {
         when(rosterService.exportExcel(101L)).thenReturn(sampleExcel);
         when(rosterService.cycle(101L)).thenReturn(mockCycle);
 
-        ResponseEntity<byte[]> response = rosterController.exportExcel(101L);
+        org.springframework.security.core.Authentication adminAuth =
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        "admin", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN")));
+        ResponseEntity<byte[]> response = rosterController.exportExcel(101L, adminAuth);
 
         assertNotNull(response);
         assertEquals(200, response.getStatusCode().value());

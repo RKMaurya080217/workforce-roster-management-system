@@ -63,6 +63,34 @@ public class RosterEmailService {
     @Value("${roster.auto-email.enabled:true}")
     private boolean autoEmailEnabled;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    private <T> T readInShortTransaction(java.util.function.Supplier<T> action) {
+        if (transactionManager == null) {
+            return action.get();
+        }
+        org.springframework.transaction.support.TransactionTemplate template =
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        template.setReadOnly(true);
+        return template.execute(status -> action.get());
+    }
+
+    private record DistributionContext(
+            List<Employee> activeEmployees,
+            List<Shift> shifts,
+            Map<Long, EmailDeliveryLogResponse> alreadySentByEmpId
+    ) {}
+
+    private record RetryRecipient(Employee employee, GenerationMode mode) {}
+
+    private record RetryContext(
+            RosterCycle cycle,
+            List<Shift> shifts,
+            RosterCycleResponse cycleResponse,
+            List<RetryRecipient> recipients
+    ) {}
+
     @Value("${spring.mail.username:${MAIL_USERNAME:${SPRING_MAIL_USERNAME:${SMTP_USERNAME:}}}}")
     private String mailUsername;
 
@@ -115,12 +143,10 @@ public class RosterEmailService {
     /**
      * Global validation: Checks if given cycle dates match the immediate upcoming Monday to Sunday cycle.
      */
-    @Transactional
     public List<EmailDeliveryLogResponse> distributeTentativeRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode) {
         return distributeTentativeRosterEmails(cycle, cycleResponse, mode, null);
     }
 
-    @Transactional
     public List<EmailDeliveryLogResponse> distributeTentativeRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode, String adminMessage) {
         if (cycle != null) {
             cycle.setStatus(com.weeklyroster.entity.RosterStatus.TENTATIVE);
@@ -128,12 +154,10 @@ public class RosterEmailService {
         return distributeRosterEmails(cycle, cycleResponse, mode, adminMessage);
     }
 
-    @Transactional
     public List<EmailDeliveryLogResponse> distributeFinalRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode) {
         return distributeFinalRosterEmails(cycle, cycleResponse, mode, null);
     }
 
-    @Transactional
     public List<EmailDeliveryLogResponse> distributeFinalRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode, String adminMessage) {
         if (cycle != null && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.PUBLISHED && cycle.getStatus() != com.weeklyroster.entity.RosterStatus.LOCKED) {
             cycle.setStatus(com.weeklyroster.entity.RosterStatus.FINAL);
@@ -150,12 +174,10 @@ public class RosterEmailService {
         return startDate.equals(upcomingStart) && endDate.equals(upcomingEnd);
     }
 
-    @Transactional
     public List<EmailDeliveryLogResponse> distributeRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode) {
         return distributeRosterEmails(cycle, cycleResponse, mode, null);
     }
 
-    @Transactional
     public List<EmailDeliveryLogResponse> distributeRosterEmails(RosterCycle cycle, RosterCycleResponse cycleResponse, GenerationMode mode, String adminMessage) {
         if (isShuttingDown) {
             log.warn("[WRMS EMAIL] Email distribution rejected: system shutdown in progress.");
@@ -192,8 +214,28 @@ public class RosterEmailService {
         log.info("[WRMS EMAIL] Distributing weekly roster emails for cycle #{} ({} to {}) in mode {}...",
                 cycle.getId(), cycle.getStartDate(), cycle.getEndDate(), mode);
 
-        List<Employee> activeEmployees = employeeRepository.findByActiveTrueOrderByIdAsc();
-        List<Shift> shifts = shiftRepository.findByActiveTrueOrderByIdAsc();
+        // Short read-only transaction: load DB state and release connection before attachment rendering & external email I/O
+        EmailType targetEmailType = resolveEmailType(cycle, mode);
+        DistributionContext distCtx = readInShortTransaction(() -> {
+            List<Employee> emps = employeeRepository.findByActiveTrueOrderByIdAsc();
+            List<Shift> activeShifts = shiftRepository.findByActiveTrueOrderByIdAsc();
+            List<EmailDeliveryLog> existingSentLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
+            Map<Long, EmailDeliveryLogResponse> sentMap = new HashMap<>();
+            if (existingSentLogs != null) {
+                for (EmailDeliveryLog existing : existingSentLogs) {
+                    if (existing.getEmployee() == null) continue;
+                    boolean typeMatch = existing.getEmailType() == targetEmailType
+                            || (targetEmailType == EmailType.FINAL_ROSTER && existing.getEmailType() == EmailType.WEEKLY_ROSTER_DISTRIBUTION);
+                    if (typeMatch) {
+                        sentMap.putIfAbsent(existing.getEmployee().getId(), toResponse(existing));
+                    }
+                }
+            }
+            return new DistributionContext(emps, activeShifts, sentMap);
+        });
+        List<Employee> activeEmployees = distCtx.activeEmployees();
+        List<Shift> shifts = distCtx.shifts();
+        Map<Long, EmailDeliveryLogResponse> sentByEmployeeId = distCtx.alreadySentByEmpId();
 
         byte[] excelBytes = null;
         try {
@@ -213,28 +255,14 @@ public class RosterEmailService {
                 ? cycleResponse.assignments().stream().collect(Collectors.groupingBy(RosterAssignmentResponse::employeeId))
                 : Map.of();
 
-        EmailType targetEmailType = resolveEmailType(cycle, mode);
-        List<EmailDeliveryLog> existingSentLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
-        Map<Long, EmailDeliveryLog> sentByEmployeeId = new java.util.HashMap<>();
-        if (existingSentLogs != null) {
-            for (EmailDeliveryLog existing : existingSentLogs) {
-                if (existing.getEmployee() == null) continue;
-                boolean typeMatch = existing.getEmailType() == targetEmailType
-                        || (targetEmailType == EmailType.FINAL_ROSTER && existing.getEmailType() == EmailType.WEEKLY_ROSTER_DISTRIBUTION);
-                if (typeMatch) {
-                    sentByEmployeeId.putIfAbsent(existing.getEmployee().getId(), existing);
-                }
-            }
-        }
-
         List<EmailDeliveryLogResponse> results = new ArrayList<>();
 
         for (Employee emp : activeEmployees) {
-            EmailDeliveryLog alreadySent = sentByEmployeeId.get(emp.getId());
+            EmailDeliveryLogResponse alreadySent = sentByEmployeeId.get(emp.getId());
             if (alreadySent != null) {
                 log.info("[WRMS EMAIL] Employee {} <{}> already received {} email for cycle #{}. Skipping duplicate dispatch.",
                         emp.getEmployeeCode(), emp.getEmail(), targetEmailType, cycle.getId());
-                results.add(toResponse(alreadySent));
+                results.add(alreadySent);
                 continue;
             }
             List<RosterAssignmentResponse> myShifts = assignmentsByEmp.getOrDefault(emp.getId(), List.of());
@@ -252,63 +280,79 @@ public class RosterEmailService {
         return email != null && !email.isBlank() && VALID_EMAIL_PATTERN.matcher(email.trim()).matches();
     }
 
-    @Transactional
     public List<EmailDeliveryLogResponse> retryFailedEmails(Long cycleId) {
-        RosterCycle cycle = cycleRepository.findById(cycleId).orElse(null);
-        if (cycle == null) {
-            log.warn("Cannot retry emails: cycle #{} not found", cycleId);
-            return List.of();
-        }
-        if (cycle.getStatus() == com.weeklyroster.entity.RosterStatus.DRAFT) {
-            throw new com.weeklyroster.exception.BusinessException(
-                    "Cannot retry roster emails: Cycle #" + cycleId + " is in "
-                            + cycle.getStatus() + " status. Publish or finalize the roster first.");
-        }
+        // Short read-only transaction: load DB state and release connection before attachment rendering & external email I/O
+        RetryContext retryCtx = readInShortTransaction(() -> {
+            RosterCycle cycle = cycleRepository.findById(cycleId).orElse(null);
+            if (cycle == null) {
+                log.warn("Cannot retry emails: cycle #{} not found", cycleId);
+                return null;
+            }
+            if (cycle.getStatus() == com.weeklyroster.entity.RosterStatus.DRAFT) {
+                throw new com.weeklyroster.exception.BusinessException(
+                        "Cannot retry roster emails: Cycle #" + cycleId + " is in "
+                                + cycle.getStatus() + " status. Publish or finalize the roster first.");
+            }
 
-        List<EmailDeliveryLog> failedLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.FAILED);
-        if (failedLogs == null || failedLogs.isEmpty()) {
-            log.info("No failed email delivery logs found for cycle #{}", cycleId);
-            return List.of();
-        }
+            List<EmailDeliveryLog> failedLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.FAILED);
+            if (failedLogs == null || failedLogs.isEmpty()) {
+                log.info("No failed email delivery logs found for cycle #{}", cycleId);
+                return new RetryContext(cycle, List.of(), null, List.of());
+            }
 
-        List<EmailDeliveryLog> sentLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
-        Map<Long, Set<EmailType>> alreadySentByEmp = new HashMap<>();
-        if (sentLogs != null) {
-            for (EmailDeliveryLog s : sentLogs) {
-                if (s.getEmployee() != null && s.getEmailType() != null) {
-                    alreadySentByEmp.computeIfAbsent(s.getEmployee().getId(), k -> new HashSet<>()).add(s.getEmailType());
+            List<EmailDeliveryLog> sentLogs = emailLogRepository.findByCycleAndStatus(cycle, EmailDeliveryStatus.SENT);
+            Map<Long, Set<EmailType>> alreadySentByEmp = new HashMap<>();
+            if (sentLogs != null) {
+                for (EmailDeliveryLog s : sentLogs) {
+                    if (s.getEmployee() != null && s.getEmailType() != null) {
+                        alreadySentByEmp.computeIfAbsent(s.getEmployee().getId(), k -> new HashSet<>()).add(s.getEmailType());
+                    }
                 }
             }
-        }
 
-        // Deduplicate per active employee and exclude recipients who have already succeeded for that email type
-        Map<Long, EmailDeliveryLog> uniqueFailedByEmp = new LinkedHashMap<>();
-        for (EmailDeliveryLog failedLog : failedLogs) {
-            Employee emp = failedLog.getEmployee();
-            if (emp == null || !emp.isActive()) {
-                continue;
+            // Deduplicate per active employee and exclude recipients who have already succeeded for that email type
+            Map<Long, RetryRecipient> uniqueFailedByEmp = new LinkedHashMap<>();
+            for (EmailDeliveryLog failedLog : failedLogs) {
+                Employee emp = failedLog.getEmployee();
+                if (emp == null || !emp.isActive()) {
+                    continue;
+                }
+                // Touch fields needed after transaction closes
+                emp.getFirstName();
+                emp.getLastName();
+                emp.getEmail();
+                emp.getEmployeeCode();
+                EmailType effectiveType = failedLog.getEmailType() != null
+                        ? failedLog.getEmailType()
+                        : resolveEmailType(cycle, failedLog.getMode());
+                Set<EmailType> sentTypes = alreadySentByEmp.getOrDefault(emp.getId(), Set.of());
+                boolean alreadySent = sentTypes.contains(effectiveType)
+                        || (effectiveType == EmailType.FINAL_ROSTER && sentTypes.contains(EmailType.WEEKLY_ROSTER_DISTRIBUTION));
+                if (alreadySent) {
+                    continue;
+                }
+                uniqueFailedByEmp.putIfAbsent(emp.getId(), new RetryRecipient(emp, failedLog.getMode()));
             }
-            EmailType effectiveType = failedLog.getEmailType() != null
-                    ? failedLog.getEmailType()
-                    : resolveEmailType(cycle, failedLog.getMode());
-            Set<EmailType> sentTypes = alreadySentByEmp.getOrDefault(emp.getId(), Set.of());
-            boolean alreadySent = sentTypes.contains(effectiveType)
-                    || (effectiveType == EmailType.FINAL_ROSTER && sentTypes.contains(EmailType.WEEKLY_ROSTER_DISTRIBUTION));
-            if (alreadySent) {
-                continue;
-            }
-            uniqueFailedByEmp.putIfAbsent(emp.getId(), failedLog);
-        }
 
-        if (uniqueFailedByEmp.isEmpty()) {
-            log.info("All previously failed recipients for cycle #{} have already succeeded or are inactive.", cycleId);
+            if (uniqueFailedByEmp.isEmpty()) {
+                log.info("All previously failed recipients for cycle #{} have already succeeded or are inactive.", cycleId);
+                return new RetryContext(cycle, List.of(), null, List.of());
+            }
+
+            List<Shift> activeShifts = shiftRepository.findByActiveTrueOrderByIdAsc();
+            RosterCycleResponse builtCycleResponse = buildCycleResponse(cycle);
+            return new RetryContext(cycle, activeShifts, builtCycleResponse, new ArrayList<>(uniqueFailedByEmp.values()));
+        });
+
+        if (retryCtx == null || retryCtx.recipients().isEmpty()) {
             return List.of();
         }
 
-        log.info("Retrying {} unique failed email recipient(s) for cycle #{}...", uniqueFailedByEmp.size(), cycleId);
-        List<Shift> shifts = shiftRepository.findByActiveTrueOrderByIdAsc();
+        RosterCycle cycle = retryCtx.cycle();
+        List<Shift> shifts = retryCtx.shifts();
+        RosterCycleResponse cycleResponse = retryCtx.cycleResponse();
+        log.info("Retrying {} unique failed email recipient(s) for cycle #{}...", retryCtx.recipients().size(), cycleId);
 
-        RosterCycleResponse cycleResponse = buildCycleResponse(cycle);
         byte[] excelBytes = null;
         try {
             excelBytes = RosterExcelExporter.exportToExcel(cycleResponse, shifts);
@@ -329,10 +373,10 @@ public class RosterEmailService {
 
         List<EmailDeliveryLogResponse> retryResults = new ArrayList<>();
 
-        for (EmailDeliveryLog failedLog : uniqueFailedByEmp.values()) {
-            Employee emp = failedLog.getEmployee();
+        for (RetryRecipient recipient : retryCtx.recipients()) {
+            Employee emp = recipient.employee();
             List<RosterAssignmentResponse> myShifts = assignmentsByEmp.getOrDefault(emp.getId(), List.of());
-            EmailDeliveryLog retried = sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, failedLog.getMode(), null, false);
+            EmailDeliveryLog retried = sendToEmployee(cycle, emp, myShifts, shifts, excelBytes, imageBytes, recipient.mode(), null, false);
             retryResults.add(toResponse(retried));
         }
 

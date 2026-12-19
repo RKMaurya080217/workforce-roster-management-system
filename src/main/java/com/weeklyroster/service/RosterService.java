@@ -1758,13 +1758,13 @@ public class RosterService {
 				}
 			}
 
-			// Night variance scoring across eligible males
+			// Night variance scoring across eligible males (preserve dailyNightStaffingPenalty)
 			if (maleNightBurdens.size() > 1) {
 				double mean = maleNightBurdens.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
 				double var = maleNightBurdens.stream().mapToDouble(v -> (v - mean) * (v - mean)).sum() / maleNightBurdens.size();
-				nightFairnessScore = Math.max(0, 1000 - (int) (var * 2500));
+				nightFairnessScore = Math.max(0, 1000 - (int) (var * 2500)) - dailyNightStaffingPenalty;
 			} else {
-				nightFairnessScore = 800;
+				nightFairnessScore = 800 - dailyNightStaffingPenalty;
 			}
 
 			// Evening variance scoring across eligible males

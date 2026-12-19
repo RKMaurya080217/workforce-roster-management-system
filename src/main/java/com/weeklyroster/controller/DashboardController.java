@@ -32,13 +32,19 @@ public class DashboardController {
 
     @GetMapping("/day-view")
     public ResponseEntity<DashboardDayViewResponse> dayView(
-            @RequestParam(name = "cycleId", required = false) Long cycleId) {
-        return ResponseEntity.ok(dashboardService.dayView(cycleId));
+            @RequestParam(name = "cycleId", required = false) Long cycleId,
+            org.springframework.security.core.Authentication auth) {
+        boolean isAdmin = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return ResponseEntity.ok(dashboardService.dayView(cycleId, isAdmin));
     }
 
     @GetMapping("/employee-view")
     public ResponseEntity<DashboardEmployeeViewResponse> employeeView(
-            @RequestParam(name = "cycleId", required = false) Long cycleId) {
-        return ResponseEntity.ok(dashboardService.employeeView(cycleId));
+            @RequestParam(name = "cycleId", required = false) Long cycleId,
+            org.springframework.security.core.Authentication auth) {
+        boolean isAdmin = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return ResponseEntity.ok(dashboardService.employeeView(cycleId, isAdmin));
     }
 }

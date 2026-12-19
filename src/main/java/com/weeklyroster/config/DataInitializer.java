@@ -2,6 +2,8 @@ package com.weeklyroster.config;
 
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,6 +25,8 @@ import com.weeklyroster.repository.UserRepository;
 @Configuration
 @EnableConfigurationProperties(ShiftCapacityProperties.class)
 public class DataInitializer {
+	private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
+
 	@Bean
 	CommandLineRunner seedData(UserRepository userRepository, EmployeeRepository employeeRepository,
 			ShiftRepository shiftRepository, PasswordEncoder passwordEncoder,
@@ -70,16 +74,42 @@ public class DataInitializer {
 				return shiftRepository.save(shift);
 			});
 
+			boolean isProdProfile = environment != null
+					&& environment.acceptsProfiles(Profiles.of("prod", "production"));
+			boolean isTestProfile = environment != null
+					&& environment.acceptsProfiles(Profiles.of("test"));
+
 			List<User> existingAdmins = userRepository.findByRole(Role.ROLE_ADMIN);
-			String adminUsername = System.getenv().getOrDefault("ADMIN_USERNAME", "admin").toLowerCase();
-			String adminPassword = System.getenv().getOrDefault("ADMIN_PASSWORD", "Admin@123");
 			if (existingAdmins.isEmpty()) {
-				User admin = new User();
-				admin.setUsername(adminUsername);
-				admin.setPassword(passwordEncoder.encode(adminPassword));
-				admin.setRole(Role.ROLE_ADMIN);
-				admin.setEnabled(true);
-				userRepository.save(admin);
+				String envAdminUsername = System.getenv("ADMIN_USERNAME");
+				String envAdminPassword = System.getenv("ADMIN_PASSWORD");
+				if (isProdProfile) {
+					if (envAdminUsername == null || envAdminUsername.isBlank()
+							|| envAdminPassword == null || envAdminPassword.isBlank()
+							|| "Admin@123".equals(envAdminPassword.trim())) {
+						log.warn("[SECURITY] Skipping bootstrap admin seeding in prod profile: explicit non-default ADMIN_USERNAME and ADMIN_PASSWORD environment variables are required.");
+					} else {
+						User admin = new User();
+						admin.setUsername(envAdminUsername.trim().toLowerCase());
+						admin.setPassword(passwordEncoder.encode(envAdminPassword));
+						admin.setRole(Role.ROLE_ADMIN);
+						admin.setEnabled(true);
+						userRepository.save(admin);
+					}
+				} else {
+					String adminUsername = (envAdminUsername != null && !envAdminUsername.isBlank())
+							? envAdminUsername.trim().toLowerCase()
+							: "admin";
+					String adminPassword = (envAdminPassword != null && !envAdminPassword.isBlank())
+							? envAdminPassword
+							: "Admin@123";
+					User admin = new User();
+					admin.setUsername(adminUsername);
+					admin.setPassword(passwordEncoder.encode(adminPassword));
+					admin.setRole(Role.ROLE_ADMIN);
+					admin.setEnabled(true);
+					userRepository.save(admin);
+				}
 			}
 
 			// Clean up any stray ephemeral test employees and orphaned test user accounts left in local database
@@ -122,10 +152,6 @@ public class DataInitializer {
 									|| "sqlitetest".equalsIgnoreCase(u.getUsername())))
 					.forEach(userRepository::delete);
 
-			boolean isProdProfile = environment != null
-					&& environment.acceptsProfiles(Profiles.of("prod", "production"));
-			boolean isTestProfile = environment != null
-					&& environment.acceptsProfiles(Profiles.of("test"));
 			long currentEmpCount = employeeRepository.count();
 
 			if (!isProdProfile) {
@@ -168,13 +194,29 @@ public class DataInitializer {
 						.findFirst()
 						.orElse(null);
 				if (user == null) {
-					isNewUser = true;
-					user = new User();
-					user.setUsername(uname);
-					user.setRole(Role.ROLE_EMPLOYEE);
-					user.setPassword(passwordEncoder.encode("password123"));
-					user.setEnabled(emp.isActive());
-					user = userRepository.save(user);
+					if (isProdProfile) {
+						String envDefaultEmpPass = System.getenv("DEFAULT_EMPLOYEE_PASSWORD");
+						if (envDefaultEmpPass == null || envDefaultEmpPass.isBlank()
+								|| "password123".equals(envDefaultEmpPass.trim())) {
+							log.warn("[SECURITY] Skipping default employee credential seeding in prod profile for '{}': set non-default DEFAULT_EMPLOYEE_PASSWORD or create user accounts explicitly.", uname);
+							continue;
+						}
+						isNewUser = true;
+						user = new User();
+						user.setUsername(uname);
+						user.setRole(Role.ROLE_EMPLOYEE);
+						user.setPassword(passwordEncoder.encode(envDefaultEmpPass));
+						user.setEnabled(emp.isActive());
+						user = userRepository.save(user);
+					} else {
+						isNewUser = true;
+						user = new User();
+						user.setUsername(uname);
+						user.setRole(Role.ROLE_EMPLOYEE);
+						user.setPassword(passwordEncoder.encode("password123"));
+						user.setEnabled(emp.isActive());
+						user = userRepository.save(user);
+					}
 				} else if (user.isEnabled() != emp.isActive() || user.getRole() == null) {
 					user.setEnabled(emp.isActive());
 					if (user.getRole() == null) {

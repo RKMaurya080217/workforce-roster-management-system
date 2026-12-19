@@ -76,6 +76,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/preferences", "/api/preferences/**").hasAuthority(Role.ROLE_ADMIN.name())
                         .requestMatchers(HttpMethod.DELETE, "/api/preferences", "/api/preferences/**").hasAuthority(Role.ROLE_ADMIN.name())
                         .requestMatchers("/api/handovers", "/api/handovers/**").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
+                        .requestMatchers("/api/roster-review/admin", "/api/roster-review/admin/**").hasAuthority(Role.ROLE_ADMIN.name())
+                        .requestMatchers("/api/roster-review", "/api/roster-review/**").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
                         .requestMatchers("/api/workload/me").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
                         .requestMatchers(HttpMethod.GET, "/api/shifts", "/api/holidays", "/api/holidays/upcoming", "/api/holidays/*", "/api/employees", "/api/employees/*", "/api/employees/**", "/api/rosters/cycle/*/export/*", "/api/dashboard/day-view", "/api/dashboard/employee-view").hasAnyAuthority(Role.ROLE_ADMIN.name(), Role.ROLE_EMPLOYEE.name())
                         .requestMatchers("/api/**").hasAuthority(Role.ROLE_ADMIN.name())

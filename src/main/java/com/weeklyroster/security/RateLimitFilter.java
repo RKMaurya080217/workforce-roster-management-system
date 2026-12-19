@@ -3,11 +3,13 @@ package com.weeklyroster.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.weeklyroster.dto.external.v1.ExternalApiResponse;
+import com.weeklyroster.entity.ApiClient;
 import com.weeklyroster.service.ApiKeyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -19,6 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -30,6 +33,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     public static final int DEFAULT_LIMIT_PER_MINUTE = 60;
     private final ConcurrentHashMap<String, RequestCounter> clientCounters = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper;
+    private final ApiKeyService apiKeyService;
 
     @Value("${wrms.external-api.rate-limit.default-per-minute:60}")
     private int externalRateLimitPerMinute = DEFAULT_LIMIT_PER_MINUTE;
@@ -40,7 +44,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Value("${app.security.recovery-rate-limit-per-minute:25}")
     private int recoveryRateLimitPerMinute = 25;
 
+    @Value("${app.security.trust-forwarded-for:false}")
+    private boolean trustForwardedFor = false;
+
     public RateLimitFilter() {
+        this(null);
+    }
+
+    @Autowired
+    public RateLimitFilter(@Autowired(required = false) ApiKeyService apiKeyService) {
+        this.apiKeyService = apiKeyService;
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(new JavaTimeModule());
     }
@@ -59,13 +72,24 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        int limit = isExternal
-                ? Math.max(1, externalRateLimitPerMinute)
-                : (isRecovery ? Math.max(1, recoveryRateLimitPerMinute) : Math.max(1, authRateLimitPerMinute));
-
-        String clientIdentifier = isExternal
-                ? resolveClientIdentifier(request)
-                : (isRecovery ? "rec:" : "auth:") + resolveClientIp(request);
+        int limit;
+        String clientIdentifier;
+        if (isExternal) {
+            Optional<ApiClient> activeClient = resolveAuthenticatedExternalClient(request);
+            if (activeClient.isPresent()) {
+                ApiClient client = activeClient.get();
+                limit = (client.getRateLimitPerMinute() != null && client.getRateLimitPerMinute() > 0)
+                        ? client.getRateLimitPerMinute()
+                        : Math.max(1, externalRateLimitPerMinute);
+                clientIdentifier = "client:" + client.getId() + ":" + client.getApiKeyHash();
+            } else {
+                limit = Math.max(1, externalRateLimitPerMinute);
+                clientIdentifier = "ip:" + resolveClientIp(request);
+            }
+        } else {
+            limit = isRecovery ? Math.max(1, recoveryRateLimitPerMinute) : Math.max(1, authRateLimitPerMinute);
+            clientIdentifier = (isRecovery ? "rec:" : "auth:") + resolveClientIp(request);
+        }
         long currentMinute = System.currentTimeMillis() / 60000;
 
         RequestCounter counter = clientCounters.compute(clientIdentifier, (k, existing) -> {
@@ -120,26 +144,59 @@ public class RateLimitFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String resolveClientIdentifier(HttpServletRequest request) {
+    private Optional<ApiClient> resolveAuthenticatedExternalClient(HttpServletRequest request) {
+        if (apiKeyService == null) {
+            return Optional.empty();
+        }
+        String rawApiKey = extractExternalApiKey(request);
+        if (rawApiKey == null || rawApiKey.isBlank()) {
+            return Optional.empty();
+        }
+        return apiKeyService.findActiveClientReadOnly(rawApiKey);
+    }
+
+    private String extractExternalApiKey(HttpServletRequest request) {
         String apiKey = request.getHeader("X-API-Key");
         if (apiKey != null && !apiKey.isBlank()) {
-            return "key:" + ApiKeyService.hashKey(apiKey.trim());
+            return apiKey.trim();
         }
-
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            return "token:" + ApiKeyService.hashKey(authHeader.substring(7).trim());
+            String candidate = authHeader.substring(7).trim();
+            if (!looksLikeJwt(candidate)) {
+                return candidate;
+            }
         }
+        return null;
+    }
 
-        return "ip:" + resolveClientIp(request);
+    private boolean looksLikeJwt(String token) {
+        if (token == null || token.isBlank() || token.startsWith("wrms_")) {
+            return false;
+        }
+        int dots = 0;
+        for (int i = 0; i < token.length(); i++) {
+            if (token.charAt(i) == '.') {
+                dots++;
+            }
+        }
+        return dots == 2;
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        String clientIp = request.getHeader("X-Forwarded-For");
-        if (clientIp == null || clientIp.isBlank()) {
-            return request.getRemoteAddr();
+        if (trustForwardedFor) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                String[] parts = forwarded.split(",");
+                for (int i = parts.length - 1; i >= 0; i--) {
+                    String candidate = parts[i].trim();
+                    if (!candidate.isEmpty()) {
+                        return candidate;
+                    }
+                }
+            }
         }
-        return clientIp.split(",")[0].trim();
+        return request.getRemoteAddr();
     }
 
     private static class RequestCounter {

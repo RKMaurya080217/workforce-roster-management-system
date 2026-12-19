@@ -12,11 +12,17 @@ import com.weeklyroster.rosterimport.entity.HistoricalImportBatch;
 import com.weeklyroster.rosterimport.entity.ImportBatchStatus;
 import com.weeklyroster.rosterimport.repository.HistoricalImportRepository;
 import com.weeklyroster.rosterimport.validation.EmployeeMatchStatus;
+import com.weeklyroster.rosterimport.validation.ImportIssueCode;
+import com.weeklyroster.rosterimport.validation.ImportIssueSeverity;
 import com.weeklyroster.rosterimport.validation.ImportValidationIssue;
+import com.weeklyroster.rosterimport.validation.RosterExtractionValidationResult;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +33,18 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class HistoricalImportDraftService {
+
+    private static final Set<ImportIssueCode> DOCUMENT_LEVEL_ISSUE_CODES = EnumSet.of(
+            ImportIssueCode.UNSUPPORTED_LAYOUT,
+            ImportIssueCode.INCONSISTENT_TABLE,
+            ImportIssueCode.OCR_UNAVAILABLE,
+            ImportIssueCode.SCANNED_PAGE_REQUIRES_OCR,
+            ImportIssueCode.UNREADABLE_CONTENT,
+            ImportIssueCode.LOW_CONFIDENCE_EXTRACTION,
+            ImportIssueCode.MISSING_DATE,
+            ImportIssueCode.POTENTIAL_DUPLICATE_UPLOAD,
+            ImportIssueCode.OVERLAPPING_STAGED_BATCH
+    );
 
     private final HistoricalImportRepository historicalImportRepository;
     private final HistoricalImportStagingService stagingService;
@@ -110,7 +128,10 @@ public class HistoricalImportDraftService {
                 existing.sourceMetadata(),
                 existing.sourcePages()
         );
-        ExtractedRosterDTO revalidated = normalizationService.revalidateEditedRoster(candidate);
+        ExtractedRosterDTO revalidated = mergePreservedDocumentIssues(
+                existing,
+                normalizationService.revalidateEditedRoster(candidate)
+        );
 
         batch.setExtractedPayloadJson(stagingService.writeJson(revalidated));
         batch.setValidationSummaryJson(stagingService.writeJson(revalidated.validationResult()));
@@ -121,6 +142,69 @@ public class HistoricalImportDraftService {
 
         HistoricalImportBatch saved = historicalImportRepository.saveAndFlush(batch);
         return stagingService.toDto(saved, revalidated, revalidated.validationResult());
+    }
+
+    private ExtractedRosterDTO mergePreservedDocumentIssues(ExtractedRosterDTO existing,
+                                                            ExtractedRosterDTO revalidated) {
+        if (existing.validationResult() == null || existing.validationResult().issues() == null
+                || existing.validationResult().issues().isEmpty()) {
+            return revalidated;
+        }
+        List<ImportValidationIssue> preserved = existing.validationResult().issues().stream()
+                .filter(i -> i != null && i.code() != null && DOCUMENT_LEVEL_ISSUE_CODES.contains(i.code()))
+                .toList();
+        if (preserved.isEmpty()) {
+            return revalidated;
+        }
+
+        RosterExtractionValidationResult currentVal = revalidated.validationResult();
+        Set<ImportValidationIssue> mergedIssues = new LinkedHashSet<>(preserved);
+        if (currentVal != null && currentVal.issues() != null) {
+            mergedIssues.addAll(currentVal.issues());
+        }
+        List<ImportValidationIssue> mergedList = List.copyOf(mergedIssues);
+        int errorCount = (int) mergedList.stream()
+                .filter(i -> i.severity() == ImportIssueSeverity.ERROR)
+                .count();
+        int warningCount = (int) mergedList.stream()
+                .filter(i -> i.severity() == ImportIssueSeverity.WARNING)
+                .count();
+        boolean structuralValid = errorCount == 0
+                && !revalidated.rows().isEmpty()
+                && !revalidated.detectedDates().isEmpty();
+
+        RosterExtractionValidationResult mergedResult = new RosterExtractionValidationResult(
+                structuralValid,
+                currentVal != null ? currentVal.totalRows() : revalidated.rows().size(),
+                currentVal != null ? currentVal.totalCells() : 0,
+                currentVal != null ? currentVal.validCells() : 0,
+                currentVal != null ? currentVal.reviewRequiredCells() : 0,
+                currentVal != null ? currentVal.unknownShiftCells() : 0,
+                currentVal != null ? currentVal.blankShiftCells() : 0,
+                currentVal != null ? currentVal.unmatchedEmployees() : 0,
+                currentVal != null ? currentVal.ambiguousEmployees() : 0,
+                currentVal != null ? currentVal.fuzzySuggestedEmployees() : 0,
+                currentVal != null ? currentVal.duplicateRowCount() : 0,
+                errorCount,
+                warningCount,
+                (currentVal != null && currentVal.duplicateUploadDetected()) || existing.validationResult().duplicateUploadDetected(),
+                (currentVal != null && currentVal.duplicateOfBatchCode() != null)
+                        ? currentVal.duplicateOfBatchCode()
+                        : existing.validationResult().duplicateOfBatchCode(),
+                mergedList
+        );
+
+        return new ExtractedRosterDTO(
+                revalidated.sourceFilename(),
+                revalidated.sourceFormat(),
+                revalidated.extractionMethod(),
+                revalidated.sheetNames(),
+                revalidated.detectedDates(),
+                revalidated.rows(),
+                mergedResult,
+                revalidated.sourceMetadata(),
+                revalidated.sourcePages()
+        );
     }
 
     private int findRowIndex(List<NormalizedRosterRowDTO> rows, String sheetName, int rowNumber) {

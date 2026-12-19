@@ -775,8 +775,8 @@ async function renderAdminPreferencesView() {
                       <td>
                         ${p.status === 'PENDING' ? `
                           <div style="display:flex; gap:6px;">
-                            <button class="btn btn-primary btn-xs" onclick="openAdminPrefDecisionModal(${p.id}, 'APPROVED', '${escapeHTML(p.employeeName)}')">Approve</button>
-                            <button class="btn btn-danger btn-xs" onclick="openAdminPrefDecisionModal(${p.id}, 'REJECTED', '${escapeHTML(p.employeeName)}')">Reject</button>
+                            <button class="btn btn-primary btn-xs" data-emp-name="${escapeHTML(p.employeeName || '')}" onclick="openAdminPrefDecisionModal(${Number(p.id)}, 'APPROVED', this.dataset.empName)">Approve</button>
+                            <button class="btn btn-danger btn-xs" data-emp-name="${escapeHTML(p.employeeName || '')}" onclick="openAdminPrefDecisionModal(${Number(p.id)}, 'REJECTED', this.dataset.empName)">Reject</button>
                           </div>
                         ` : `<small class="text-muted">${formatDate(p.reviewedAt)}</small>`}
                       </td>
@@ -1149,7 +1149,7 @@ function openAdminPrefDecisionModal(id, status, empName) {
   document.getElementById("adminPrefId").value = id;
   document.getElementById("adminPrefStatus").value = status;
   document.getElementById("adminPrefDecisionTitle").textContent = `${status === 'APPROVED' ? 'Approve' : 'Reject'} Preference Request`;
-  document.getElementById("adminPrefInfo").innerHTML = `<span>Reviewing preference for: <strong>${empName}</strong> &bull; Target Status: <strong>${status}</strong></span>`;
+  document.getElementById("adminPrefInfo").innerHTML = `<span>Reviewing preference for: <strong>${escapeHTML(empName)}</strong> &bull; Target Status: <strong>${escapeHTML(status)}</strong></span>`;
   document.getElementById("adminPrefRemarks").value = "";
   
   const modal = document.getElementById("adminPrefDecisionModal");
@@ -3925,7 +3925,7 @@ async function renderEmployeeReportsView() {
   try {
     let employeesList = [];
     try {
-      employeesList = await apiRequest("/api/admin/employees");
+      employeesList = await apiRequest("/api/employees");
     } catch (_) {
       employeesList = state.employees || [];
     }

@@ -172,7 +172,7 @@ public class HistoricalImportConfirmationService {
             cycle.setPublishedBy(actor);
             cycle.setLockedAt(now);
             cycle.setLockedBy(actor);
-            cycle.setWorkingDays(6);
+            cycle.setWorkingDays(deriveWorkingDays(weekEntry.getValue()));
             cycle.setImportBatchId(batch.getId());
 
             RosterCycle savedCycle = cycleRepository.saveAndFlush(cycle);
@@ -263,6 +263,38 @@ public class HistoricalImportConfirmationService {
         }
 
         return stagingService.toDto(updatedBatch, payload, payload.validationResult());
+    }
+
+    private int deriveWorkingDays(List<PendingAssignment> weekAssignments) {
+        if (weekAssignments == null || weekAssignments.isEmpty()) {
+            return 6;
+        }
+        Map<Long, Map<LocalDate, ShiftType>> byEmpDate = new HashMap<>();
+        for (PendingAssignment pa : weekAssignments) {
+            if (pa.employee() == null || pa.employee().getId() == null || pa.cell().parsedDate() == null) {
+                continue;
+            }
+            byEmpDate.computeIfAbsent(pa.employee().getId(), k -> new HashMap<>())
+                    .put(pa.cell().parsedDate(), pa.cell().normalizedShift());
+        }
+
+        int fiveDayCount = 0;
+        int sixDayCount = 0;
+        for (Map<LocalDate, ShiftType> empWeek : byEmpDate.values()) {
+            if (empWeek.size() < 7) {
+                continue;
+            }
+            long offDays = empWeek.values().stream().filter(st -> st == ShiftType.OFF).count();
+            if (offDays == 2) {
+                fiveDayCount++;
+            } else if (offDays == 1) {
+                sixDayCount++;
+            }
+        }
+        if (fiveDayCount > 0 && fiveDayCount > sixDayCount) {
+            return 5;
+        }
+        return 6;
     }
 
     private record PendingAssignment(Employee employee, NormalizedCellDTO cell) {

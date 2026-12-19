@@ -36,4 +36,4 @@ ENV JAVA_OPTS="-Duser.timezone=Asia/Kolkata -Djava.awt.headless=true -XX:+UseSer
 EXPOSE 8080
 
 # Launch Spring Boot with dynamic Railway $PORT resolution
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Dserver.port=${PORT:-8080} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Dserver.port=${PORT:-8080} -jar app.jar"]

@@ -158,7 +158,11 @@ public class RosterSchedulerService {
 
         RosterCycle cycle = existingCycles.get(0);
         if (cycle.getStatus() == RosterStatus.FINAL || cycle.getStatus() == RosterStatus.LOCKED) {
-            log.info("[WRMS Scheduler] Cycle #{} is already FINAL/LOCKED. Finalization skipped (idempotent).", cycle.getId());
+            if (autoEmailEnabled && rosterEmailService != null) {
+                recoverFinalEmailsIfNeeded(cycle);
+            } else {
+                log.info("[WRMS Scheduler] Cycle #{} is already FINAL/LOCKED. Finalization skipped (idempotent).", cycle.getId());
+            }
             return rosterService.cycle(cycle.getId());
         }
 
@@ -187,15 +191,68 @@ public class RosterSchedulerService {
                         NotificationType.ROSTER_PUBLISHED, "roster", cycle.getId());
             }
 
-            // 4. Send final emails
-            if (autoEmailEnabled) {
-                rosterEmailService.distributeFinalRosterEmails(cycle, reoptimized, GenerationMode.AUTOMATIC);
+            // 4. Send final emails (with single immediate retry and admin alert so FINAL status never permanently drops emails)
+            if (autoEmailEnabled && rosterEmailService != null) {
+                try {
+                    rosterEmailService.distributeFinalRosterEmails(cycle, reoptimized, GenerationMode.AUTOMATIC);
+                } catch (Exception emailEx) {
+                    log.error("[WRMS Scheduler] Cycle #{} finalized (FINAL), but final email dispatch failed (attempt 1): {}. Retrying once...",
+                            cycle.getId(), emailEx.getMessage(), emailEx);
+                    try {
+                        rosterEmailService.distributeFinalRosterEmails(cycle, reoptimized, GenerationMode.AUTOMATIC);
+                    } catch (Exception retryEx) {
+                        log.error("[WRMS Scheduler] Cycle #{} finalized (FINAL), but final email retry failed: {}. Next scheduler run will attempt recovery.",
+                                cycle.getId(), retryEx.getMessage(), retryEx);
+                        if (notificationService != null) {
+                            notificationService.notifyAdmins(
+                                    "Final Roster Email Delivery Failed",
+                                    "Cycle #" + cycle.getId() + " (" + cycle.getStartDate() + " to " + cycle.getEndDate()
+                                            + ") was finalized and locked, but final email dispatch failed after retry: " + retryEx.getMessage(),
+                                    NotificationType.ADMIN_ALERT, "roster", cycle.getId());
+                        }
+                    }
+                }
             }
 
             return rosterService.cycle(cycle.getId());
         } catch (Exception e) {
             log.error("[WRMS Scheduler] Failed to finalize cycle #{}: {}", cycle.getId(), e.getMessage(), e);
             throw new BusinessException("Failed to finalize weekly roster: " + e.getMessage());
+        }
+    }
+
+    private void recoverFinalEmailsIfNeeded(RosterCycle cycle) {
+        try {
+            List<com.weeklyroster.dto.response.EmailDeliveryLogResponse> logs = rosterEmailService.getEmailLogs(cycle.getId());
+            boolean hasFinalSent = logs != null && logs.stream().anyMatch(l ->
+                    l.status() == com.weeklyroster.entity.EmailDeliveryStatus.SENT
+                            && (l.emailType() == com.weeklyroster.entity.EmailType.FINAL_ROSTER
+                            || l.emailType() == com.weeklyroster.entity.EmailType.WEEKLY_ROSTER_DISTRIBUTION));
+            boolean hasFailed = logs != null && logs.stream().anyMatch(l ->
+                    l.status() == com.weeklyroster.entity.EmailDeliveryStatus.FAILED);
+            if (!hasFinalSent) {
+                log.warn("[WRMS Scheduler] Cycle #{} is already {} with no FINAL/DISTRIBUTION SENT email logs. Recovering final email dispatch...",
+                        cycle.getId(), cycle.getStatus());
+                RosterCycleResponse currentResp = rosterService.cycle(cycle.getId());
+                rosterEmailService.distributeFinalRosterEmails(cycle, currentResp, GenerationMode.AUTOMATIC);
+            } else if (hasFailed) {
+                log.warn("[WRMS Scheduler] Cycle #{} is already {} with FAILED email logs. Retrying failed recipients...",
+                        cycle.getId(), cycle.getStatus());
+                rosterEmailService.retryFailedEmails(cycle.getId());
+            } else {
+                log.info("[WRMS Scheduler] Cycle #{} is already FINAL/LOCKED with final emails sent. Finalization skipped (idempotent).",
+                        cycle.getId());
+            }
+        } catch (Exception emailEx) {
+            log.error("[WRMS Scheduler] Recovery email dispatch failed for finalized cycle #{}: {}",
+                    cycle.getId(), emailEx.getMessage(), emailEx);
+            if (notificationService != null) {
+                notificationService.notifyAdmins(
+                        "Final Roster Email Recovery Failed",
+                        "Cycle #" + cycle.getId() + " (" + cycle.getStartDate() + " to " + cycle.getEndDate()
+                                + ") is FINAL, but email recovery failed: " + emailEx.getMessage(),
+                        NotificationType.ADMIN_ALERT, "roster", cycle.getId());
+            }
         }
     }
 

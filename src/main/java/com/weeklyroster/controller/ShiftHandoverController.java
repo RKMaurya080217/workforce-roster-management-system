@@ -65,8 +65,8 @@ public class ShiftHandoverController {
             Employee emp = resolveEmployee(auth);
             boolean isCreator = res.fromEmployeeId() != null && res.fromEmployeeId().equals(emp.getId());
             boolean isReliever = res.toEmployeeId() != null && res.toEmployeeId().equals(emp.getId());
-            boolean isOpen = res.toEmployeeId() == null;
-            if (!isCreator && !isReliever && !isOpen) {
+            boolean isAuthorizedOpen = res.toEmployeeId() == null && handoverService.canEmployeeViewHandoverById(id, emp);
+            if (!isCreator && !isReliever && !isAuthorizedOpen) {
                 throw new com.weeklyroster.exception.BusinessException("Access denied: You are not authorized to view this shift handover.");
             }
         }

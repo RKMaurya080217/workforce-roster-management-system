@@ -12585,33 +12585,33 @@ function renderAuditTableHTML(logs) {
               </small>
             </td>
             <td>
-              <strong>${log.actor}</strong>
+              <strong>${escapeHTML(log.actor)}</strong>
             </td>
             <td>
               <span class="audit-action-badge ${getAuditActionClass(log.action)}">
-                ${log.action}
+                ${escapeHTML(log.action)}
               </span>
             </td>
             <td>
-              <code>${log.entityType || '-'}${log.entityId ? ` #${log.entityId}` : ''}</code>
+              <code>${escapeHTML(log.entityType || '-')}${log.entityId ? ` #${escapeHTML(log.entityId)}` : ''}</code>
             </td>
             <td>
-              ${log.employeeName ? `<strong>${log.employeeName}</strong>` : '<em>-</em>'}
+              ${log.employeeName ? `<strong>${escapeHTML(log.employeeName)}</strong>` : '<em>-</em>'}
             </td>
             <td>
               ${log.oldValue || log.newValue ? `
                 <div class="audit-val-diff">
-                  ${log.oldValue ? `<span class="val-old">${log.oldValue}</span> &rarr;` : ''}
-                  <span class="val-new">${log.newValue || '-'}</span>
+                  ${log.oldValue ? `<span class="val-old">${escapeHTML(log.oldValue)}</span> &rarr;` : ''}
+                  <span class="val-new">${escapeHTML(log.newValue || '-')}</span>
                 </div>
               ` : '<em>-</em>'}
             </td>
             <td>
-              <small style="color:var(--text-main); font-weight:500;">${log.reason || '-'}</small>
+              <small style="color:var(--text-main); font-weight:500;">${escapeHTML(log.reason || '-')}</small>
             </td>
             <td>
               <span class="badge ${log.source === 'AUTOMATIC' ? 'night' : 'morning'}" style="font-size:0.7rem;">
-                ${log.source || 'MANUAL'}
+                ${escapeHTML(log.source || 'MANUAL')}
               </span>
             </td>
           </tr>
@@ -13679,7 +13679,7 @@ async function handlePublishRoster(cycleId, confirmed = false) {
   if (state.isPublishingRoster) return;
   if (!confirmed) {
     try {
-      const health = await apiRequest(`/api/admin/health/cycle/${cycleId}`);
+      const health = await apiRequest(`/api/rosters/cycle/${cycleId}/health`);
       openPublishConfirmationModal(cycleId, health);
       return;
     } catch (err) {
@@ -14256,7 +14256,7 @@ function toast(message, type = "info") {
   t.className = `toast ${type}`;
   t.innerHTML = `
     <span>${type === 'success' ? '✅' : type === 'error' ? '⚠️' : 'ℹ️'}</span>
-    <span>${message}</span>
+    <span>${escapeHTML(message)}</span>
   `;
 
   dom.toastContainer.appendChild(t);

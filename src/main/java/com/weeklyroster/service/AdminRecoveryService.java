@@ -59,6 +59,9 @@ public class AdminRecoveryService {
 
     // Concurrent cache for recovery OTPs: Key = normalized username
     private final Map<String, RecoveryRecord> tokenStore = new ConcurrentHashMap<>();
+    // Uniform request cooldown tracking across existing and non-existent identifiers to avoid enumeration
+    private final Map<String, LocalDateTime> requestCooldowns = new ConcurrentHashMap<>();
+    private final Object otpLock = new Object();
 
     private static class RecoveryRecord {
         final String username;
@@ -98,29 +101,47 @@ public class AdminRecoveryService {
             throw new BusinessException("Username or registered email is required.");
         }
 
-        // Look up target admin user (role must be ROLE_ADMIN)
+        String genericMsg = "If an administrative account matches your request, a recovery code has been dispatched.";
+        String inputKey = input.toLowerCase();
         User adminUser = findAdminUser(input);
-        if (adminUser == null) {
-            // Safe response to prevent account enumeration
-            return new AdminRecoveryResponse(true, "If an administrative account matches your request, a recovery code has been dispatched.", null);
-        }
-
-        String normalizedKey = adminUser.getUsername().toLowerCase();
-        RecoveryRecord existing = tokenStore.get(normalizedKey);
-        if (existing != null && !existing.used && LocalDateTime.now().isBefore(existing.createdAt.plusSeconds(COOLDOWN_SECONDS))) {
-            throw new BusinessException("A recovery code was recently generated. Please wait " + COOLDOWN_SECONDS + " seconds before requesting another code.");
-        }
-
-        // Generate 6-digit cryptographic OTP code
-        int codeInt = SECURE_RANDOM.nextInt(900000) + 100000;
-        String otpCode = String.valueOf(codeInt);
+        String adminKey = adminUser != null ? adminUser.getUsername().toLowerCase() : null;
 
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime expiresAt = now.plusMinutes(OTP_EXPIRY_MINUTES);
+        String otpCode = null;
+        String targetEmail = null;
 
-        String targetEmail = resolveAdminEmail(adminUser);
-        RecoveryRecord record = new RecoveryRecord(adminUser.getUsername(), targetEmail, otpCode, now, expiresAt);
-        tokenStore.put(normalizedKey, record);
+        synchronized (otpLock) {
+            LocalDateTime lastInputReq = requestCooldowns.get(inputKey);
+            LocalDateTime lastAdminReq = adminKey != null ? requestCooldowns.get(adminKey) : null;
+            if ((lastInputReq != null && now.isBefore(lastInputReq.plusSeconds(COOLDOWN_SECONDS)))
+                    || (lastAdminReq != null && now.isBefore(lastAdminReq.plusSeconds(COOLDOWN_SECONDS)))) {
+                throw new BusinessException("A recovery code was recently generated. Please wait " + COOLDOWN_SECONDS + " seconds before requesting another code.");
+            }
+            if (adminKey != null) {
+                RecoveryRecord existing = tokenStore.get(adminKey);
+                if (existing != null && !existing.used && now.isBefore(existing.createdAt.plusSeconds(COOLDOWN_SECONDS))) {
+                    throw new BusinessException("A recovery code was recently generated. Please wait " + COOLDOWN_SECONDS + " seconds before requesting another code.");
+                }
+            }
+
+            if (requestCooldowns.size() > 1000) {
+                LocalDateTime cutoff = now.minusSeconds(COOLDOWN_SECONDS * 2L);
+                requestCooldowns.entrySet().removeIf(e -> e.getValue().isBefore(cutoff));
+            }
+            requestCooldowns.put(inputKey, now);
+            if (adminKey != null) {
+                requestCooldowns.put(adminKey, now);
+                int codeInt = SECURE_RANDOM.nextInt(900000) + 100000;
+                otpCode = String.valueOf(codeInt);
+                LocalDateTime expiresAt = now.plusMinutes(OTP_EXPIRY_MINUTES);
+                targetEmail = resolveAdminEmail(adminUser);
+                tokenStore.put(adminKey, new RecoveryRecord(adminUser.getUsername(), targetEmail, otpCode, now, expiresAt));
+            }
+        }
+
+        if (adminUser == null) {
+            return new AdminRecoveryResponse(true, genericMsg, null);
+        }
 
         // Dispatch Email via configured provider (Brevo HTTPS REST API primary)
         dispatchRecoveryEmail(targetEmail, adminUser.getUsername(), otpCode);
@@ -142,11 +163,7 @@ public class AdminRecoveryService {
         String masked = maskEmail(targetEmail);
         log.info("[ADMIN RECOVERY] Generated single-use recovery code for admin '{}' (sent to {})", adminUser.getUsername(), masked);
 
-        return new AdminRecoveryResponse(
-                true,
-                "A 6-digit verification code has been dispatched to your registered email. The code expires in " + OTP_EXPIRY_MINUTES + " minutes.",
-                masked
-        );
+        return new AdminRecoveryResponse(true, genericMsg, null);
     }
 
     /**
@@ -161,13 +178,42 @@ public class AdminRecoveryService {
         }
 
         String normalizedKey = adminUser.getUsername().toLowerCase();
-        RecoveryRecord record = tokenStore.get(normalizedKey);
-        if (record == null || record.used || LocalDateTime.now().isAfter(record.expiresAt)) {
-            throw new BusinessException("Recovery code has expired or is invalid. Please request a new code.");
+        String newPass = req.newPassword() != null ? req.newPassword() : "";
+        String confirmPass = req.confirmPassword() != null ? req.confirmPassword() : "";
+        String providedOtp = req.otpCode() != null ? req.otpCode().trim() : "";
+
+        boolean maxExceeded = false;
+        int failedAttemptNumber = 0;
+
+        synchronized (otpLock) {
+            RecoveryRecord record = tokenStore.get(normalizedKey);
+            if (record == null || record.used || LocalDateTime.now().isAfter(record.expiresAt)) {
+                throw new BusinessException("Recovery code has expired or is invalid. Please request a new code.");
+            }
+
+            if (record.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+                tokenStore.remove(normalizedKey);
+                maxExceeded = true;
+            } else {
+                // Constant-time comparison for OTP code
+                byte[] expectedBytes = record.otpCode.getBytes(StandardCharsets.UTF_8);
+                byte[] actualBytes = providedOtp.getBytes(StandardCharsets.UTF_8);
+                if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
+                    record.failedAttempts++;
+                    failedAttemptNumber = record.failedAttempts;
+                    if (record.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+                        tokenStore.remove(normalizedKey);
+                    }
+                } else {
+                    // Validate password policy before consuming single-use OTP
+                    validatePasswordPair(newPass, confirmPass);
+                    record.used = true;
+                    tokenStore.remove(normalizedKey);
+                }
+            }
         }
 
-        if (record.failedAttempts >= MAX_FAILED_ATTEMPTS) {
-            tokenStore.remove(normalizedKey);
+        if (maxExceeded) {
             auditService.log(
                     AuditAction.ADMIN_RECOVERY_FAILED,
                     "USER",
@@ -183,11 +229,7 @@ public class AdminRecoveryService {
             throw new BusinessException("Too many invalid verification attempts. The recovery code has been invalidated for security.");
         }
 
-        // Constant-time comparison for OTP code
-        byte[] expectedBytes = record.otpCode.getBytes(StandardCharsets.UTF_8);
-        byte[] actualBytes = req.otpCode().trim().getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
-            record.failedAttempts++;
+        if (failedAttemptNumber > 0) {
             auditService.log(
                     AuditAction.ADMIN_RECOVERY_FAILED,
                     "USER",
@@ -197,24 +239,15 @@ public class AdminRecoveryService {
                     adminUser.getUsername(),
                     null,
                     "INVALID_CODE",
-                    "Incorrect recovery code entered (attempt " + record.failedAttempts + " of " + MAX_FAILED_ATTEMPTS + ")",
+                    "Incorrect recovery code entered (attempt " + failedAttemptNumber + " of " + MAX_FAILED_ATTEMPTS + ")",
                     "SECURITY"
             );
-            throw new BusinessException("Incorrect recovery code. " + (MAX_FAILED_ATTEMPTS - record.failedAttempts) + " attempt(s) remaining.");
+            throw new BusinessException("Incorrect recovery code. " + Math.max(0, MAX_FAILED_ATTEMPTS - failedAttemptNumber) + " attempt(s) remaining.");
         }
-
-        // Validate new password rules
-        String newPass = req.newPassword() != null ? req.newPassword() : "";
-        String confirmPass = req.confirmPassword() != null ? req.confirmPassword() : "";
-        validatePasswordPair(newPass, confirmPass);
 
         // Update admin password with BCrypt
         adminUser.setPassword(passwordEncoder.encode(newPass));
         userRepository.save(adminUser);
-
-        // Invalidate token
-        record.used = true;
-        tokenStore.remove(normalizedKey);
 
         auditService.log(
                 AuditAction.ADMIN_PASSWORD_CHANGED,
@@ -236,6 +269,7 @@ public class AdminRecoveryService {
     /**
      * Emergency Recovery: When email is inaccessible, use ADMIN_RECOVERY_KEY.
      */
+    @Transactional
     public AdminRecoveryResponse emergencyRecover(AdminEmergencyRecoveryRequest req) {
         if (configuredEmergencyRecoveryKey == null || configuredEmergencyRecoveryKey.isBlank()) {
             auditService.log(
@@ -296,7 +330,9 @@ public class AdminRecoveryService {
         userRepository.save(adminUser);
 
         // Invalidate any active OTPs for this admin
-        tokenStore.remove(adminUser.getUsername().toLowerCase());
+        synchronized (otpLock) {
+            tokenStore.remove(adminUser.getUsername().toLowerCase());
+        }
 
         auditService.log(
                 AuditAction.ADMIN_EMERGENCY_RECOVERED,
