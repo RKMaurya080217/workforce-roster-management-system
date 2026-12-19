@@ -60,28 +60,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch138AdvancedRosterEngineCorrectionTest {
 
-    private static final String REAL_DB_PATH = "data/wrms.db";
-    private static final String REPLICA_DB_PATH = "target/test-wrms-b138.db";
-
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:" + REPLICA_DB_PATH + "?busy_timeout=30000&journal_mode=WAL");
-            File targetDir = new File("target");
-            if (!targetDir.exists()) {
-                targetDir.mkdirs();
-            }
-            File realDb = new File(REAL_DB_PATH);
-            File testDb = new File(REPLICA_DB_PATH);
-            if (realDb.exists()) {
-                Files.copy(realDb.toPath(), testDb.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                System.out.println("[BATCH 138 TEST] Cloned " + REAL_DB_PATH + " to isolated test replica " + REPLICA_DB_PATH);
-            }
-        } catch (Exception e) {
-            System.err.println("[BATCH 138 TEST] Database initialization warning: " + e.getMessage());
-        }
-    }
-
     @Autowired
     private RosterService rosterService;
 
@@ -1126,12 +1104,20 @@ public class Batch138AdvancedRosterEngineCorrectionTest {
             List<RosterAssignment> assigns = rosterAssignmentRepository.findByCycleIdOrderByRosterDateAsc(resp.id());
             String fp = RosterService.computeRosterFingerprint(assigns).substring(0, 10);
 
-            // Audit night-to-off invariant for every employee
+            // Audit night-to-off invariant for every employee (mirroring evaluateFinalValidation cross-cycle Monday recovery exemption)
+            Set<Long> sundayNightBeforeEmpIds = rosterAssignmentRepository.findByRosterDate(monday.minusDays(1)).stream()
+                    .filter(prev -> !prev.isWeeklyOff() && !prev.isOnLeave()
+                            && prev.getShift() != null && prev.getShift().getShiftType() == ShiftType.NIGHT)
+                    .map(prev -> prev.getEmployee().getId())
+                    .collect(Collectors.toSet());
+
             Map<Long, List<RosterAssignment>> byEmp = assigns.stream()
                     .collect(Collectors.groupingBy(a -> a.getEmployee().getId()));
 
             boolean nightOrderValid = true;
             for (Map.Entry<Long, List<RosterAssignment>> entry : byEmp.entrySet()) {
+                Long empId = entry.getKey();
+                boolean hasSundayNightBefore = sundayNightBeforeEmpIds.contains(empId);
                 List<RosterAssignment> empAssigns = entry.getValue();
                 empAssigns.sort(Comparator.comparing(RosterAssignment::getRosterDate));
 
@@ -1146,6 +1132,9 @@ public class Batch138AdvancedRosterEngineCorrectionTest {
                 if (firstNight != null) {
                     for (RosterAssignment a : empAssigns) {
                         if (a.getRosterDate().isBefore(firstNight) && a.isWeeklyOff()) {
+                            if (hasSundayNightBefore && a.getRosterDate().equals(monday)) {
+                                continue; // Monday is mandatory post-night recovery OFF following Sunday NIGHT in prior cycle
+                            }
                             nightOrderValid = false;
                             break;
                         }

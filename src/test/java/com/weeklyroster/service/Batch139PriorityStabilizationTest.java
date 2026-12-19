@@ -76,25 +76,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch139PriorityStabilizationTest {
 
-    private static final String REAL_DB_PATH = "data/wrms.db";
-    private static final String REPLICA_DB_PATH = "target/test-wrms-b139.db";
-
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:" + REPLICA_DB_PATH + "?busy_timeout=30000&journal_mode=WAL");
-            File targetDir = new File("target");
-            if (!targetDir.exists()) targetDir.mkdirs();
-            File realDb = new File(REAL_DB_PATH);
-            File testDb = new File(REPLICA_DB_PATH);
-            if (realDb.exists()) {
-                Files.copy(realDb.toPath(), testDb.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception e) {
-            System.err.println("[BATCH 139] Replica setup warning: " + e.getMessage());
-        }
-    }
-
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private EmployeeRepository employeeRepository;

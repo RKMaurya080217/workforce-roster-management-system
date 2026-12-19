@@ -10,6 +10,8 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -22,6 +24,11 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "wrms.dev.credential-mirror.enabled=false",
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b56.db?busy_timeout=30000&journal_mode=WAL"
+})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch56DatabaseConsolidationTest {
 

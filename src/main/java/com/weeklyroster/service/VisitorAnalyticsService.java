@@ -83,10 +83,9 @@ public class VisitorAnalyticsService {
         return VisitorStatsResponse.of(totalVisits, onlineNow);
     }
 
-    @Transactional
     public VisitorStatsResponse recordVisit(String rawVisitorId) {
         if (databaseWriteCoordinator != null) {
-            return databaseWriteCoordinator.executeWrite(() -> doRecordVisit(rawVisitorId));
+            return databaseWriteCoordinator.executeTransactionalWrite(() -> doRecordVisit(rawVisitorId));
         }
         return doRecordVisit(rawVisitorId);
     }
@@ -110,10 +109,9 @@ public class VisitorAnalyticsService {
         return VisitorStatsResponse.of(totalVisits, onlineNow);
     }
 
-    @Transactional
     public VisitorStatsResponse recordHeartbeat(String rawVisitorId) {
         if (databaseWriteCoordinator != null) {
-            return databaseWriteCoordinator.executeWrite(() -> doRecordHeartbeat(rawVisitorId));
+            return databaseWriteCoordinator.executeTransactionalWrite(() -> doRecordHeartbeat(rawVisitorId));
         }
         return doRecordHeartbeat(rawVisitorId);
     }
@@ -130,10 +128,9 @@ public class VisitorAnalyticsService {
         return VisitorStatsResponse.of(totalVisits, onlineNow);
     }
 
-    @Transactional
     public VisitorStatsResponse recordOffline(String rawVisitorId) {
         if (databaseWriteCoordinator != null) {
-            return databaseWriteCoordinator.executeWrite(() -> doRecordOffline(rawVisitorId));
+            return databaseWriteCoordinator.executeTransactionalWrite(() -> doRecordOffline(rawVisitorId));
         }
         return doRecordOffline(rawVisitorId);
     }
@@ -166,10 +163,9 @@ public class VisitorAnalyticsService {
     }
 
     @Scheduled(fixedRate = 600000)
-    @Transactional
     public void cleanupExpiredSessions() {
         if (databaseWriteCoordinator != null) {
-            databaseWriteCoordinator.executeWriteVoid(this::doCleanupExpiredSessions);
+            databaseWriteCoordinator.executeTransactionalWriteVoid(this::doCleanupExpiredSessions);
         } else {
             doCleanupExpiredSessions();
         }

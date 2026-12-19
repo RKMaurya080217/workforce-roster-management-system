@@ -35,25 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch119FairRosterOptimizationTest {
 
-    private static final String REAL_DB_PATH = "data/wrms.db";
     private static final String REPLICA_DB_PATH = "target/test-wrms-b119.db";
-
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:" + REPLICA_DB_PATH + "?busy_timeout=30000&journal_mode=WAL");
-            File targetDir = new File("target");
-            if (!targetDir.exists()) targetDir.mkdirs();
-            File realDb = new File(REAL_DB_PATH);
-            File testDb = new File(REPLICA_DB_PATH);
-            if (realDb.exists()) {
-                Files.copy(realDb.toPath(), testDb.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                System.out.println("[BATCH 119] Copied data/wrms.db to " + REPLICA_DB_PATH + " for isolated real-data testing.");
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
 
     @Autowired
     private RosterService rosterService;

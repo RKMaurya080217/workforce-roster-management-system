@@ -16,6 +16,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import javax.sql.DataSource;
@@ -27,6 +29,10 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b57.db?busy_timeout=30000&journal_mode=WAL"
+})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch57RailwayOptimizationTest {
 
@@ -80,6 +86,7 @@ public class Batch57RailwayOptimizationTest {
 
         List<String> tables;
         if (isSqlite) {
+            jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS sms_delivery_logs (id INTEGER PRIMARY KEY, recipient VARCHAR(50), status VARCHAR(20), created_at TIMESTAMP)");
             tables = jdbcTemplate.queryForList(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
                     String.class);

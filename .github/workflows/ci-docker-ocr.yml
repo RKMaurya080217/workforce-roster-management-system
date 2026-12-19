@@ -38,6 +38,11 @@ jobs:
           DISK_LINE="$(df -h / | awk 'NR==2 {print "size=" $2 " avail=" $4}')"
           echo "::notice title=Runner Resources::CPU=$(nproc) $MEM_LINE Disk=($DISK_LINE)"
 
+      - name: Verify absence of developer local DB and clean workspace DB artifacts
+        run: |
+          test ! -e data/wrms.db
+          rm -f target/test-wrms*.db*
+
       - name: Run focused Historical Import & Portability Maven suites (isolated test DB)
         run: |
           set -o pipefail
@@ -45,17 +50,29 @@ jobs:
           FOCUSED_LINE="$(grep -A 2 '^\[INFO\] Results:' /tmp/mvn-focused.log | grep 'Tests run:' | tail -n 1 || true)"
           echo "::notice title=Focused Import & Portability Suites::${FOCUSED_LINE}"
 
-      - name: Run full Maven regression suite (isolated test DB)
-        id: maven_test
+      - name: Run full Maven regression suite (Run 1 - clean isolated DBs)
+        id: maven_test_1
         run: |
           set -o pipefail
+          test ! -e data/wrms.db
+          rm -f target/test-wrms*.db*
           mvn -B test | tee /tmp/mvn-test.log
+
+      - name: Run full Maven regression reproducibility check (Run 2 - clean DB reset)
+        id: maven_test_2
+        run: |
+          set -o pipefail
+          test ! -e data/wrms.db
+          rm -f target/test-wrms*.db*
+          mvn -B test | tee /tmp/mvn-test-2.log
 
       - name: Report Maven regression summary and failures
         if: always()
         run: |
-          SUMMARY_LINE="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-test.log | tail -n 1 || true)"
-          echo "::notice title=Maven Summary::${SUMMARY_LINE:-No summary line captured}"
+          SUMMARY_1="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-test.log | tail -n 1 || true)"
+          SUMMARY_2="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-test-2.log | tail -n 1 || true)"
+          echo "::notice title=Maven Run 1 Summary::${SUMMARY_1:-No summary line captured}"
+          echo "::notice title=Maven Run 2 Summary::${SUMMARY_2:-Not executed or failed before completion}"
           for rpt in target/surefire-reports/*.txt; do
             [ -f "$rpt" ] || continue
             if grep -qE 'FAILURE!|ERROR!' "$rpt"; then
@@ -66,7 +83,6 @@ jobs:
           done
 
       - name: Build WRMS Docker image locally (no registry push)
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           CTX_SIZE="$(du -sh --exclude=.git --exclude=target --exclude=data --exclude=backups --exclude=release --exclude=WRMS-Client-Release . | awk '{print $1}')"
@@ -79,7 +95,6 @@ jobs:
           echo "::notice title=Docker Build::status=SUCCESS size=${IMG_MB}MB (${IMG_BYTES}B) buildSec=$((BUILD_END - BUILD_START)) srcCtx=${CTX_SIZE}"
 
       - name: Verify Java 17, Tesseract OCR, eng.traineddata & image hygiene
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           JAVA_VER="$(docker run --rm --entrypoint java wrms:ci-ocr -version 2>&1 | head -n 2 | tr '\n' ' ')"
@@ -90,7 +105,6 @@ jobs:
           echo "::notice title=Container Toolchain::Java=[${JAVA_VER}] Tesseract=[${TESS_VER}] Langs=[${LANGS}] TrainedData=[${TRAINED_DATA}]"
 
       - name: Run container runtime, authenticated OCR acceptance & resource checks
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           mvn -B test-compile dependency:build-classpath -Dmdep.outputFile=/tmp/wrms-cp.txt -DincludeScope=test -q
@@ -156,4 +170,4 @@ jobs:
           fi
           docker rm -f wrms-ci || true
           docker rmi -f wrms:ci-ocr || true
-          rm -rf /tmp/wrms-ci-classes /tmp/wrms-cp.txt /tmp/mvn-test.log /tmp/ocr-runner.log
+          rm -rf /tmp/wrms-ci-classes /tmp/wrms-cp.txt /tmp/mvn-test.log /tmp/mvn-test-2.log /tmp/ocr-runner.log

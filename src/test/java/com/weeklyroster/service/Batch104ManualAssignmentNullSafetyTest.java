@@ -31,27 +31,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
         "wrms.dev.credential-mirror.enabled=false",
-        "spring.datasource.url=jdbc:sqlite:target/test-wrms.db?busy_timeout=30000&journal_mode=WAL"
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b104.db?busy_timeout=30000&journal_mode=WAL"
 })
 public class Batch104ManualAssignmentNullSafetyTest {
-
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:target/test-wrms.db?busy_timeout=30000&journal_mode=WAL");
-            java.io.File targetDir = new java.io.File("target");
-            if (!targetDir.exists()) {
-                targetDir.mkdirs();
-            }
-            java.io.File realDb = new java.io.File("data/wrms.db");
-            java.io.File testDb = new java.io.File("target/test-wrms.db");
-            if (realDb.exists()) {
-                java.nio.file.Files.copy(realDb.toPath(), testDb.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
 
     @Autowired
     private RosterAssignmentRepository rosterAssignmentRepository;

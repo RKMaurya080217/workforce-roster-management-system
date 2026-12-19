@@ -18,6 +18,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +34,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "wrms.dev.credential-mirror.enabled=false",
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b60-ext.db?busy_timeout=30000&journal_mode=WAL"
+})
 @Transactional
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch60ExternalApiIntegrationTest {
@@ -66,6 +73,7 @@ public class Batch60ExternalApiIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS sms_delivery_logs (id INTEGER PRIMARY KEY, recipient VARCHAR(50), status VARCHAR(20), created_at TIMESTAMP)");
         seededEmployee = employeeRepository.findByEmployeeCode("EMP001")
                 .or(() -> employeeRepository.findAll().stream().findFirst())
                 .orElseThrow(() -> new IllegalStateException("No employee seeded in database"));
