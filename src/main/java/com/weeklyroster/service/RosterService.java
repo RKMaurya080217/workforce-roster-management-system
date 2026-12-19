@@ -931,6 +931,9 @@ public class RosterService {
 			}
 		}
 
+		// Ensure rest intervals are repaired after final manual assignment re-enforcement (repair strictly skips manual/overridden rows)
+		repairRestIntervalViolations(generated, employees, shifts, preferencesMap);
+
 		for (RosterAssignment a : generated) {
 			ApplicablePreference pref = preferencesMap.getOrDefault(a.getEmployee().getId(), ApplicablePreference.none(a.getEmployee().getId()));
 			populateAssignmentReason(a, pref);
@@ -6589,6 +6592,13 @@ public class RosterService {
 
 	private void rebalanceDailyCoverage(RosterCycle cycle, List<RosterAssignment> assignments,
 			List<Employee> employees, Map<ShiftType, Shift> shifts, Map<Long, ApplicablePreference> preferencesMap) {
+		Set<LocalDate> holidayDates = (holidayRepository != null && cycle != null && cycle.getStartDate() != null && cycle.getEndDate() != null)
+				? getHolidaysCached(cycle.getStartDate(), cycle.getEndDate()).stream()
+						.filter(com.weeklyroster.entity.Holiday::isActive)
+						.map(com.weeklyroster.entity.Holiday::getHolidayDate)
+						.collect(Collectors.toSet())
+				: Collections.emptySet();
+
 		// 0. Ensure no day has fewer working staff than the absolute minimum required capacity
 		if (cycle != null && cycle.getStartDate() != null && cycle.getEndDate() != null) {
 			for (LocalDate date = cycle.getStartDate(); !date.isAfter(cycle.getEndDate()); date = date.plusDays(1)) {
@@ -7109,10 +7119,14 @@ public class RosterService {
 						boolean hasSurplusOff = curOffCount > expectedOffs;
 						boolean canSwap = false;
 						if (!hasSurplusOff) {
+							LocalDate firstNightInEmp = findEarliestNightDate(empList);
 							for (RosterAssignment swapCand : empList) {
 								LocalDate swapDate = swapCand.getRosterDate();
 								if (swapDate.equals(date) || swapCand.isWeeklyOff() || swapCand.isOnLeave() || swapCand.getShift() == null) continue;
+								if (swapCand.isManualAssignment() || swapCand.isOverridden()) continue;
+								if (holidayDates.contains(swapDate) || hasTargetWorkShift(pref, swapDate)) continue;
 								if (swapCand.getShift().getShiftType() == ShiftType.NIGHT) continue;
+								if (firstNightInEmp != null && swapDate.isBefore(firstNightInEmp)) continue;
 								boolean isSwapWk = (swapDate.getDayOfWeek() == DayOfWeek.SATURDAY || swapDate.getDayOfWeek() == DayOfWeek.SUNDAY);
 								if (isDevelopmentTeam(swapCand.getEmployee()) && !isSwapWk) continue;
 								int swapMin = isSwapWk ? 3 : (employees.size() >= 7 ? 5 : 4);
@@ -7132,9 +7146,14 @@ public class RosterService {
 							}
 						}
 						if (!hasSurplusOff && !canSwap) continue;
+						if (holidayDates.contains(date)) continue;
 
 						int idx = empList.indexOf(todayAssign);
 						RosterAssignment prev = idx > 0 ? empList.get(idx - 1) : null;
+						if (prev == null && assignmentRepository != null && cycle != null && cycle.getStartDate() != null && date.equals(cycle.getStartDate())) {
+							List<RosterAssignment> prevWorked = getWorkedBeforeCached(emp.getId(), cycle.getStartDate());
+							if (!prevWorked.isEmpty()) prev = prevWorked.get(0);
+						}
 						RosterAssignment next = idx < empList.size() - 1 ? empList.get(idx + 1) : null;
 
 						if (hasRestWithAdjacent(emp.getId(), date, morningShift, prev, next)) {
@@ -7160,9 +7179,14 @@ public class RosterService {
 						long curOffCount = empList.stream().filter(RosterAssignment::isWeeklyOff).count();
 						int expectedOffs = (cycle != null && cycle.getWorkingDays() != null) ? Math.max(1, 7 - cycle.getWorkingDays()) : 2;
 						if (curOffCount <= expectedOffs) continue;
+						if (holidayDates.contains(date)) continue;
 
 						int idx = empList.indexOf(todayAssign);
 						RosterAssignment prev = idx > 0 ? empList.get(idx - 1) : null;
+						if (prev == null && assignmentRepository != null && cycle != null && cycle.getStartDate() != null && date.equals(cycle.getStartDate())) {
+							List<RosterAssignment> prevWorked = getWorkedBeforeCached(emp.getId(), cycle.getStartDate());
+							if (!prevWorked.isEmpty()) prev = prevWorked.get(0);
+						}
 						RosterAssignment next = idx < empList.size() - 1 ? empList.get(idx + 1) : null;
 
 						if (hasRestWithAdjacent(emp.getId(), date, morningShift, prev, next)) {
@@ -7186,11 +7210,16 @@ public class RosterService {
 
 					if (donorShiftType == ShiftType.OFF) {
 						Employee movedEmp = candidateToMove.getEmployee();
+						ApplicablePreference movedPref = preferencesMap != null ? preferencesMap.get(movedEmp.getId()) : null;
 						List<RosterAssignment> empList = empAssignments.getOrDefault(movedEmp.getId(), Collections.emptyList());
+						LocalDate firstNightInEmp = findEarliestNightDate(empList);
 						for (RosterAssignment swapCand : empList) {
 							LocalDate swapDate = swapCand.getRosterDate();
 							if (swapDate.equals(date) || swapCand.isWeeklyOff() || swapCand.isOnLeave() || swapCand.getShift() == null) continue;
+							if (swapCand.isManualAssignment() || swapCand.isOverridden()) continue;
+							if (holidayDates.contains(swapDate) || hasTargetWorkShift(movedPref, swapDate)) continue;
 							if (swapCand.getShift().getShiftType() == ShiftType.NIGHT) continue;
+							if (firstNightInEmp != null && swapDate.isBefore(firstNightInEmp)) continue;
 							boolean isSwapWk = (swapDate.getDayOfWeek() == DayOfWeek.SATURDAY || swapDate.getDayOfWeek() == DayOfWeek.SUNDAY);
 							if (isDevelopmentTeam(swapCand.getEmployee()) && !isSwapWk) continue;
 							int swapMin = isSwapWk ? 3 : (employees.size() >= 7 ? 5 : 4);
@@ -7306,10 +7335,14 @@ public class RosterService {
 						boolean hasSurplusOff = curOffCount > expectedOffs;
 						boolean canSwap = false;
 						if (!hasSurplusOff) {
+							LocalDate firstNightInEmp = findEarliestNightDate(empList);
 							for (RosterAssignment swapCand : empList) {
 								LocalDate swapDate = swapCand.getRosterDate();
 								if (swapDate.equals(date) || swapCand.isWeeklyOff() || swapCand.isOnLeave() || swapCand.getShift() == null) continue;
+								if (swapCand.isManualAssignment() || swapCand.isOverridden()) continue;
+								if (holidayDates.contains(swapDate) || hasTargetWorkShift(pref, swapDate)) continue;
 								if (swapCand.getShift().getShiftType() == ShiftType.NIGHT) continue;
+								if (firstNightInEmp != null && swapDate.isBefore(firstNightInEmp)) continue;
 								boolean isSwapWk = (swapDate.getDayOfWeek() == DayOfWeek.SATURDAY || swapDate.getDayOfWeek() == DayOfWeek.SUNDAY);
 								if (isDevelopmentTeam(swapCand.getEmployee()) && !isSwapWk) continue;
 								int swapMin = isSwapWk ? 3 : (employees.size() >= 7 ? 5 : 4);
@@ -7329,9 +7362,14 @@ public class RosterService {
 							}
 						}
 						if (!hasSurplusOff && !canSwap) continue;
+						if (holidayDates.contains(date)) continue;
 
 						int idx = empList.indexOf(todayAssign);
 						RosterAssignment prev = idx > 0 ? empList.get(idx - 1) : null;
+						if (prev == null && assignmentRepository != null && cycle != null && cycle.getStartDate() != null && date.equals(cycle.getStartDate())) {
+							List<RosterAssignment> prevWorked = getWorkedBeforeCached(male.getId(), cycle.getStartDate());
+							if (!prevWorked.isEmpty()) prev = prevWorked.get(0);
+						}
 						RosterAssignment next = idx < empList.size() - 1 ? empList.get(idx + 1) : null;
 
 						if (hasRestWithAdjacent(male.getId(), date, eveningShift, prev, next)) {
@@ -7355,11 +7393,16 @@ public class RosterService {
 
 					if (donorShiftType == ShiftType.OFF) {
 						Employee movedEmp = candidateToMove.getEmployee();
+						ApplicablePreference movedPref = preferencesMap != null ? preferencesMap.get(movedEmp.getId()) : null;
 						List<RosterAssignment> empList = empAssignments.getOrDefault(movedEmp.getId(), Collections.emptyList());
+						LocalDate firstNightInEmp = findEarliestNightDate(empList);
 						for (RosterAssignment swapCand : empList) {
 							LocalDate swapDate = swapCand.getRosterDate();
 							if (swapDate.equals(date) || swapCand.isWeeklyOff() || swapCand.isOnLeave() || swapCand.getShift() == null) continue;
+							if (swapCand.isManualAssignment() || swapCand.isOverridden()) continue;
+							if (holidayDates.contains(swapDate) || hasTargetWorkShift(movedPref, swapDate)) continue;
 							if (swapCand.getShift().getShiftType() == ShiftType.NIGHT) continue;
+							if (firstNightInEmp != null && swapDate.isBefore(firstNightInEmp)) continue;
 							boolean isSwapWk = (swapDate.getDayOfWeek() == DayOfWeek.SATURDAY || swapDate.getDayOfWeek() == DayOfWeek.SUNDAY);
 							if (isDevelopmentTeam(swapCand.getEmployee()) && !isSwapWk) continue;
 							int swapMin = isSwapWk ? 3 : (employees.size() >= 7 ? 5 : 4);
@@ -7540,9 +7583,17 @@ public class RosterService {
 				if (malePref != null && (malePref.isShiftAvoided(ShiftType.NIGHT) || (malePref.hasPreferredShifts() && !malePref.isShiftPreferred(ShiftType.NIGHT)))) {
 					long eligibleOtherMales = activeMales.stream()
 							.filter(o -> !o.getId().equals(male.getId()))
+							.filter(o -> !o.isDevelopmentTeam())
+							.filter(o -> !workedSundayNightBefore.contains(o.getId()))
+							.filter(o -> {
+								List<RosterAssignment> oList = empAssignments.getOrDefault(o.getId(), Collections.emptyList());
+								if (oList.isEmpty()) return false;
+								long oLeaveCount = oList.stream().filter(RosterAssignment::isOnLeave).count();
+								return oLeaveCount < 7;
+							})
 							.filter(o -> {
 								ApplicablePreference op = preferencesMap != null ? preferencesMap.get(o.getId()) : null;
-								return op == null || !op.hasPreferredShifts() || op.isShiftPreferred(ShiftType.NIGHT);
+								return op == null || (!op.isShiftAvoided(ShiftType.NIGHT) && (!op.hasPreferredShifts() || op.isShiftPreferred(ShiftType.NIGHT)));
 							}).count();
 					if (eligibleOtherMales >= 1) {
 						continue;
@@ -8460,6 +8511,51 @@ public class RosterService {
 		return a != null && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF;
 	}
 
+	private LocalDate findEarliestNightDate(List<RosterAssignment> empList) {
+		if (empList == null) return null;
+		LocalDate earliest = null;
+		for (RosterAssignment a : empList) {
+			if (isWorkingShiftAssignment(a) && a.getShift().getShiftType() == ShiftType.NIGHT) {
+				if (earliest == null || a.getRosterDate().isBefore(earliest)) {
+					earliest = a.getRosterDate();
+				}
+			}
+		}
+		return earliest;
+	}
+
+	private boolean isPairedPartnerWorkingOnDate(Employee emp, LocalDate date, List<RosterAssignment> assignments) {
+		if (emp == null || emp.getPairedEmployeeId() == null || date == null || assignments == null) {
+			return false;
+		}
+		Long partnerId = emp.getPairedEmployeeId();
+		return assignments.stream().anyMatch(a ->
+				a.getRosterDate().equals(date)
+						&& a.getEmployee() != null
+						&& partnerId.equals(a.getEmployee().getId())
+						&& !a.isWeeklyOff()
+						&& !a.isOnLeave());
+	}
+
+	private boolean hasPreNightWeeklyOffViolation(List<RosterAssignment> empList, LocalDate candidateNightDate,
+			RosterAssignment prevBeforeCycle, LocalDate cycleStart) {
+		boolean workedSundayNightBefore = prevBeforeCycle != null
+				&& prevBeforeCycle.getRosterDate() != null
+				&& cycleStart != null
+				&& prevBeforeCycle.getRosterDate().equals(cycleStart.minusDays(1))
+				&& isWorkingShiftAssignment(prevBeforeCycle)
+				&& prevBeforeCycle.getShift().getShiftType() == ShiftType.NIGHT;
+		for (RosterAssignment a : empList) {
+			if (a.isWeeklyOff() && a.getRosterDate().isBefore(candidateNightDate)) {
+				if (workedSundayNightBefore && a.getRosterDate().equals(cycleStart)) {
+					continue;
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private boolean runRestRepairPass(List<RosterAssignment> assignments, Map<Long, List<RosterAssignment>> empAssignments,
 			List<Employee> employees, Map<ShiftType, Shift> shifts, Map<Long, ApplicablePreference> preferencesMap,
 			Map<Long, RosterAssignment> prevWorkedBeforeMap, boolean allowDownstreamViolation, boolean stopAfterFirst) {
@@ -8546,14 +8642,38 @@ public class RosterService {
 			ApplicablePreference otherPref = preferencesMap.getOrDefault(otherEmp.getId(), ApplicablePreference.none(otherEmp.getId()));
 			if (!isEligible(emp, otherShiftType, empPref, targetDate)) continue;
 			if (!isEligible(otherEmp, targetShiftType, otherPref, targetDate)) continue;
+			if (emp.isDevelopmentTeam() && !isWeekend(targetDate) && otherShiftType != ShiftType.GENERAL) continue;
+			if (otherEmp.isDevelopmentTeam() && !isWeekend(targetDate) && targetShiftType != ShiftType.GENERAL) continue;
+			if (otherShiftType == ShiftType.EVENING && isPairedPartnerWorkingOnDate(emp, targetDate, assignments)) continue;
+			if (targetShiftType == ShiftType.EVENING && isPairedPartnerWorkingOnDate(otherEmp, targetDate, assignments)) continue;
+
+			List<RosterAssignment> targetList = empAssignments.getOrDefault(emp.getId(), Collections.emptyList()).stream()
+					.sorted(Comparator.comparing(RosterAssignment::getRosterDate)).toList();
+			List<RosterAssignment> otherList = empAssignments.getOrDefault(otherEmp.getId(), Collections.emptyList()).stream()
+					.sorted(Comparator.comparing(RosterAssignment::getRosterDate)).toList();
+			LocalDate cycleStart = assignments.stream().map(RosterAssignment::getRosterDate).min(LocalDate::compareTo).orElse(null);
+			if (otherShiftType == ShiftType.NIGHT) {
+				int empMaxN = emp.getMaxNightsPerWeek() != null ? emp.getMaxNightsPerWeek() : 2;
+				long empExistingNights = targetList.stream()
+						.filter(a -> !a.getRosterDate().equals(targetDate) && isWorkingShiftAssignment(a) && a.getShift().getShiftType() == ShiftType.NIGHT)
+						.count();
+				if (empExistingNights >= empMaxN) continue;
+				if (hasPreNightWeeklyOffViolation(targetList, targetDate, prevWorkedBeforeMap.get(emp.getId()), cycleStart)) continue;
+			}
+			if (targetShiftType == ShiftType.NIGHT) {
+				int otherMaxN = otherEmp.getMaxNightsPerWeek() != null ? otherEmp.getMaxNightsPerWeek() : 2;
+				long otherExistingNights = otherList.stream()
+						.filter(a -> !a.getRosterDate().equals(targetDate) && isWorkingShiftAssignment(a) && a.getShift().getShiftType() == ShiftType.NIGHT)
+						.count();
+				if (otherExistingNights >= otherMaxN) continue;
+				if (hasPreNightWeeklyOffViolation(otherList, targetDate, prevWorkedBeforeMap.get(otherEmp.getId()), cycleStart)) continue;
+			}
 
 			Shift candidateForEmp = other.getShift();
 			if (isWorkingShiftAssignment(tPrev) && !hasMinimumRest(tPrev.getRosterDate(), tPrev.getShift(), targetDate, candidateForEmp)) continue;
 			if (!allowTargetNextViolation && isWorkingShiftAssignment(tNext)
 					&& !hasMinimumRest(targetDate, candidateForEmp, tNext.getRosterDate(), tNext.getShift())) continue;
 
-			List<RosterAssignment> otherList = empAssignments.getOrDefault(otherEmp.getId(), Collections.emptyList()).stream()
-					.sorted(Comparator.comparing(RosterAssignment::getRosterDate)).toList();
 			int oIdx = otherList.indexOf(other);
 			RosterAssignment oPrev = oIdx > 0 ? otherList.get(oIdx - 1) : prevWorkedBeforeMap.get(otherEmp.getId());
 			RosterAssignment oNext = oIdx < otherList.size() - 1 ? otherList.get(oIdx + 1) : null;
@@ -8562,7 +8682,6 @@ public class RosterService {
 			Shift candidateForOther = target.getShift();
 			if (isWorkingShiftAssignment(oNext) && !hasMinimumRest(targetDate, candidateForOther, oNext.getRosterDate(), oNext.getShift())) continue;
 			if (isWorkingShiftAssignment(oPrev) && !hasMinimumRest(oPrev.getRosterDate(), oPrev.getShift(), targetDate, candidateForOther)) {
-				LocalDate cycleStart = assignments.stream().map(RosterAssignment::getRosterDate).min(LocalDate::compareTo).orElse(null);
 				if (oIdx <= 0 || oPrev.isManualAssignment() || oPrev.isOverridden()
 						|| !tryUnlockRestViaPrevDaySwap(oPrev, targetDate, candidateForOther, assignments, empAssignments, preferencesMap, cycleStart)) {
 					continue;
@@ -8596,6 +8715,7 @@ public class RosterService {
 			if (cand == targetSt) continue;
 			if (!isEligible(emp, cand, empPref, targetDate)) continue;
 			if (emp.isDevelopmentTeam() && !isWeekend(targetDate) && cand != ShiftType.GENERAL) continue;
+			if (cand == ShiftType.EVENING && isPairedPartnerWorkingOnDate(emp, targetDate, assignments)) continue;
 			Shift candShift = shifts.get(cand);
 			int maxCand = getMaxCapacityForRepair(shifts, cand);
 			if (countShiftOnDate(assignments, targetDate, cand) >= maxCand) continue;
@@ -8628,6 +8748,7 @@ public class RosterService {
 			if (cand == targetSt) continue;
 			if (!isEligible(emp, cand, empPref, targetDate)) continue;
 			if (emp.isDevelopmentTeam() && !isWeekend(targetDate) && cand != ShiftType.GENERAL) continue;
+			if (cand == ShiftType.EVENING && isPairedPartnerWorkingOnDate(emp, targetDate, assignments)) continue;
 			Shift candShift = shifts.get(cand);
 			if (countShiftOnDate(assignments, targetDate, cand) >= getMaxCapacityForRepair(shifts, cand)) continue;
 			if (isWorkingShiftAssignment(tPrev) && !hasMinimumRest(tPrev.getRosterDate(), tPrev.getShift(), targetDate, candShift)) continue;
@@ -8648,6 +8769,7 @@ public class RosterService {
 				ApplicablePreference donorPref = preferencesMap.getOrDefault(donorEmp.getId(), ApplicablePreference.none(donorEmp.getId()));
 				if (hasTargetWorkShift(donorPref, targetDate) || !isEligible(donorEmp, targetSt, donorPref, targetDate)) continue;
 				if (donorEmp.isDevelopmentTeam() && !isWeekend(targetDate) && targetSt != ShiftType.GENERAL) continue;
+				if (targetSt == ShiftType.EVENING && isPairedPartnerWorkingOnDate(donorEmp, targetDate, assignments)) continue;
 
 				List<RosterAssignment> donorList = empAssignments.getOrDefault(donorEmp.getId(), Collections.emptyList()).stream()
 						.sorted(Comparator.comparing(RosterAssignment::getRosterDate)).toList();
@@ -11346,22 +11468,9 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 
 		// BATCH 102: Candidate attempt manual assignment protection
 		if (priorOverrideMap != null && !priorOverrideMap.isEmpty()) {
-			for (RosterAssignment a : candidateAssignments) {
-				String key = a.getEmployee().getId() + "_" + a.getRosterDate();
-				RosterOverride prior = priorOverrideMap.get(key);
-				if (prior != null) {
-					a.setManualAssignment(true);
-					a.setOverridden(true);
-					a.setAssignmentSource("MANUAL");
-					a.setWeeklyOff(prior.isWeeklyOff());
-					if (prior.isWeeklyOff()) {
-						a.setShift(shifts.get(ShiftType.OFF));
-					} else if (prior.getNewShiftType() != null) {
-						a.setShift(shifts.get(prior.getNewShiftType()));
-					}
-					a.setAssignmentReason("Admin Override: " + (prior.getReason() != null ? prior.getReason() : "Manual override"));
-				}
-			}
+			reapplyPriorOverrides(candidateAssignments, priorOverrideMap, shifts);
+			enforceAndRepairExactWeeklyOff(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays);
+			reapplyPriorOverrides(candidateAssignments, priorOverrideMap, shifts);
 		}
 
 		repairRestIntervalViolations(candidateAssignments, employees, shifts, preferencesMap);
@@ -11377,6 +11486,26 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 		CoverageReportResponse coverageReport = calculateCoverageReport(cycle, candidateAssignments);
 
 		return new CandidateAttemptResult(candidateAssignments, dailyReports, validation, score, fingerprint, coverageReport);
+	}
+
+	private void reapplyPriorOverrides(List<RosterAssignment> assignments, Map<String, RosterOverride> priorOverrideMap,
+			Map<ShiftType, Shift> shifts) {
+		for (RosterAssignment a : assignments) {
+			String key = a.getEmployee().getId() + "_" + a.getRosterDate();
+			RosterOverride prior = priorOverrideMap.get(key);
+			if (prior != null) {
+				a.setManualAssignment(true);
+				a.setOverridden(true);
+				a.setAssignmentSource("MANUAL");
+				a.setWeeklyOff(prior.isWeeklyOff());
+				if (prior.isWeeklyOff()) {
+					a.setShift(shifts.get(ShiftType.OFF));
+				} else if (prior.getNewShiftType() != null) {
+					a.setShift(shifts.get(prior.getNewShiftType()));
+				}
+				a.setAssignmentReason("Admin Override: " + (prior.getReason() != null ? prior.getReason() : "Manual override"));
+			}
+		}
 	}
 
 	/**

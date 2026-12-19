@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS employees (
     max_nights_per_week INT,
     paired_employee_id BIGINT,
     user_id BIGINT UNIQUE,
-    CONSTRAINT fk_employees_users FOREIGN KEY (user_id) REFERENCES users(id)
+    CONSTRAINT fk_employees_users FOREIGN KEY (user_id) REFERENCES users(id),
+    INDEX idx_employee_active (active)
 );
 
 CREATE TABLE IF NOT EXISTS shifts (
@@ -52,7 +53,9 @@ CREATE TABLE IF NOT EXISTS roster_cycles (
     working_days INT DEFAULT 6,
     import_batch_id BIGINT NULL,
     CONSTRAINT uk_roster_cycles_dates UNIQUE (start_date, end_date),
-    INDEX idx_cycle_dates (start_date, end_date)
+    INDEX idx_cycle_dates (start_date, end_date),
+    INDEX idx_cycle_import_batch (import_batch_id),
+    INDEX idx_cycle_status (status)
 );
 
 CREATE TABLE IF NOT EXISTS roster_assignments (
@@ -80,7 +83,8 @@ CREATE TABLE IF NOT EXISTS roster_assignments (
     CONSTRAINT uk_assignment_employee_date UNIQUE (employee_id, roster_date),
     INDEX idx_assignment_roster_date (roster_date),
     INDEX idx_assignment_cycle_id (cycle_id),
-    INDEX idx_assignment_date_shift (roster_date, shift_id)
+    INDEX idx_assignment_date_shift (roster_date, shift_id),
+    INDEX idx_assignment_import_batch (import_batch_id)
 );
 
 CREATE TABLE IF NOT EXISTS master_reference_data (
@@ -198,7 +202,8 @@ CREATE TABLE IF NOT EXISTS employee_requests (
     version BIGINT,
     CONSTRAINT fk_er_employee FOREIGN KEY (employee_id) REFERENCES employees(id),
     CONSTRAINT fk_er_assignment FOREIGN KEY (assignment_id) REFERENCES roster_assignments(id),
-    CONSTRAINT fk_er_cycle FOREIGN KEY (cycle_id) REFERENCES roster_cycles(id)
+    CONSTRAINT fk_er_cycle FOREIGN KEY (cycle_id) REFERENCES roster_cycles(id),
+    INDEX idx_er_assign_rc_status (assignment_id, roster_change_status)
 );
 
 CREATE TABLE IF NOT EXISTS system_audit_logs (
@@ -245,7 +250,8 @@ CREATE TABLE IF NOT EXISTS system_audit_logs (
     previous_shift_type VARCHAR(30),
     new_shift_type VARCHAR(30),
     weekly_off BOOLEAN,
-    created_at DATETIME(6)
+    created_at DATETIME(6),
+    INDEX idx_sal_activity_user_emp_created (username, activity_employee_id, created_at)
 );
 
 -- [OBSOLETE / CANDIDATE FOR FUTURE CONTROLLED MIGRATION]

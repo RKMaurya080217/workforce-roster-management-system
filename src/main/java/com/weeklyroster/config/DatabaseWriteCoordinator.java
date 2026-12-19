@@ -88,12 +88,29 @@ public class DatabaseWriteCoordinator {
      * Executes a transactional write operation.
      * On SQLite, the single-writer lock is acquired FIRST, and a new transaction
      * is opened ONLY AFTER the lock is held. This prevents SQLITE_BUSY_SNAPSHOT completely.
+     *
+     * If invoked inside an already-active SQLite transaction:
+     * - When the current thread already holds writeLock (reentrant call), it joins the active transaction directly.
+     * - Otherwise it logs a warning and still acquires writeLock before executing within the active transaction
+     *   (never opening a second SQLite writer connection via REQUIRES_NEW to avoid self-deadlock).
      */
     public <T> T executeTransactionalWrite(Supplier<T> writeAction) {
         if (transactionManager == null) {
             return isSqlite() ? executeWrite(writeAction) : writeAction.get();
         }
-        if (!isSqlite() || TransactionSynchronizationManager.isActualTransactionActive()) {
+        if (!isSqlite()) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            return template.execute(status -> writeAction.get());
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            if (!writeLock.isHeldByCurrentThread()) {
+                log.warn("[DatabaseWriteCoordinator] Nested executeTransactionalWrite entered inside an active SQLite transaction without holding writeLock (readOnly={}). Serializing with writeLock inside the existing transaction; callers should invoke executeTransactionalWrite outside @Transactional to eliminate SQLITE_BUSY_SNAPSHOT risk.",
+                        TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                return executeWrite(() -> {
+                    TransactionTemplate template = new TransactionTemplate(transactionManager);
+                    return template.execute(status -> writeAction.get());
+                });
+            }
             TransactionTemplate template = new TransactionTemplate(transactionManager);
             return template.execute(status -> writeAction.get());
         }

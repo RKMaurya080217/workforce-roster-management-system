@@ -8,7 +8,8 @@ import jakarta.persistence.*;
     @Index(name = "idx_er_type", columnList = "request_type"),
     @Index(name = "idx_er_cycle", columnList = "cycle_id"),
     @Index(name = "idx_er_emp_status", columnList = "employee_id, preference_status"),
-    @Index(name = "idx_er_pcr_status", columnList = "profile_status")
+    @Index(name = "idx_er_pcr_status", columnList = "profile_status"),
+    @Index(name = "idx_er_assign_rc_status", columnList = "assignment_id, roster_change_status")
 })
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "request_type", discriminatorType = DiscriminatorType.STRING, length = 30)

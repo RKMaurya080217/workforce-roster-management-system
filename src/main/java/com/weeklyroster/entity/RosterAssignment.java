@@ -26,7 +26,8 @@ import java.time.LocalTime;
 		indexes = {
 				@Index(name = "idx_assignment_roster_date", columnList = "roster_date"),
 				@Index(name = "idx_assignment_cycle_id", columnList = "cycle_id"),
-				@Index(name = "idx_assignment_date_shift", columnList = "roster_date, shift_id")
+				@Index(name = "idx_assignment_date_shift", columnList = "roster_date, shift_id"),
+				@Index(name = "idx_assignment_import_batch", columnList = "import_batch_id")
 		})
 public class RosterAssignment {
 	@Id

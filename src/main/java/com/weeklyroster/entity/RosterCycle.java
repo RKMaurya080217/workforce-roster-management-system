@@ -8,7 +8,9 @@ import java.time.LocalDateTime;
 @Table(name = "roster_cycles",
         uniqueConstraints = @UniqueConstraint(columnNames = {"start_date", "end_date"}),
         indexes = {
-                @Index(name = "idx_cycle_dates", columnList = "start_date, end_date")
+                @Index(name = "idx_cycle_dates", columnList = "start_date, end_date"),
+                @Index(name = "idx_cycle_import_batch", columnList = "import_batch_id"),
+                @Index(name = "idx_cycle_status", columnList = "status")
         })
 public class RosterCycle {
     @Id
