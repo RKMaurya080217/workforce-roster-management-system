@@ -248,8 +248,11 @@ public class DateShiftPreferenceService {
             );
         }
 
-        // 3. Check for female employee night shift safety restriction
-        if (requestedShift == ShiftType.NIGHT && employee.getGender() == Gender.FEMALE) {
+        // 3. Check for female employee safety restrictions (no NIGHT or EVENING shifts)
+        if ((requestedShift == ShiftType.NIGHT || requestedShift == ShiftType.EVENING) && employee.getGender() == Gender.FEMALE) {
+            String conflictReason = (requestedShift == ShiftType.NIGHT)
+                    ? "Female employees cannot be assigned to night shifts under workplace safety rules."
+                    : "Female employees cannot be assigned to evening shifts under workplace safety rules.";
             return new DatePreferencePreviewResponse(
                     employeeId,
                     employee.getEmployeeCode(),
@@ -257,9 +260,9 @@ public class DateShiftPreferenceService {
                     date,
                     requestedShift,
                     currentPlanned,
-                    currentPlanned.equals("Not Yet Scheduled") ? "GENERAL" : currentPlanned,
+                    (currentPlanned.equals("Not Yet Scheduled") || currentPlanned.equals("NIGHT") || currentPlanned.equals("EVENING")) ? "GENERAL" : currentPlanned,
                     "CONFLICT",
-                    "Female employees cannot be assigned to night shifts under workplace safety rules.",
+                    conflictReason,
                     false
             );
         }
@@ -268,8 +271,23 @@ public class DateShiftPreferenceService {
         List<RosterAssignment> prevDayAssignments = rosterAssignmentRepository.findByEmployeeIdAndRosterDate(employeeId, date.minusDays(1));
         if (!prevDayAssignments.isEmpty()) {
             RosterAssignment prev = prevDayAssignments.get(0);
-            if (!prev.isWeeklyOff() && !prev.isOnLeave() && prev.getShift() != null && prev.getShift().getShiftType() == ShiftType.NIGHT) {
-                if (requestedShift == ShiftType.MORNING) {
+            if (!prev.isWeeklyOff() && !prev.isOnLeave() && prev.getShift() != null) {
+                ShiftType prevShift = prev.getShift().getShiftType();
+                if (prevShift == ShiftType.NIGHT && (requestedShift == ShiftType.MORNING || requestedShift == ShiftType.GENERAL)) {
+                    return new DatePreferencePreviewResponse(
+                            employeeId,
+                            employee.getEmployeeCode(),
+                            fullName,
+                            date,
+                            requestedShift,
+                            currentPlanned,
+                            "EVENING",
+                            "CONFLICT",
+                            "Insufficient rest interval (<12 hours) after previous NIGHT shift.",
+                            false
+                    );
+                }
+                if (prevShift == ShiftType.EVENING && requestedShift == ShiftType.MORNING) {
                     return new DatePreferencePreviewResponse(
                             employeeId,
                             employee.getEmployeeCode(),
@@ -279,7 +297,7 @@ public class DateShiftPreferenceService {
                             currentPlanned,
                             "GENERAL",
                             "CONFLICT",
-                            "Insufficient rest interval (<12 hours) after previous night shift.",
+                            "Insufficient rest interval (<12 hours) after previous EVENING shift.",
                             false
                     );
                 }
@@ -290,8 +308,9 @@ public class DateShiftPreferenceService {
         List<RosterAssignment> nextDayAssignments = rosterAssignmentRepository.findByEmployeeIdAndRosterDate(employeeId, date.plusDays(1));
         if (!nextDayAssignments.isEmpty()) {
             RosterAssignment next = nextDayAssignments.get(0);
-            if (!next.isWeeklyOff() && !next.isOnLeave() && next.getShift() != null && next.getShift().getShiftType() == ShiftType.MORNING) {
-                if (requestedShift == ShiftType.NIGHT) {
+            if (!next.isWeeklyOff() && !next.isOnLeave() && next.getShift() != null) {
+                ShiftType nextShift = next.getShift().getShiftType();
+                if (requestedShift == ShiftType.NIGHT && (nextShift == ShiftType.MORNING || nextShift == ShiftType.GENERAL)) {
                     return new DatePreferencePreviewResponse(
                             employeeId,
                             employee.getEmployeeCode(),
@@ -300,6 +319,20 @@ public class DateShiftPreferenceService {
                             requestedShift,
                             currentPlanned,
                             "EVENING",
+                            "CONFLICT",
+                            "Insufficient rest interval (<12 hours) before next day " + nextShift.name() + " duty.",
+                            false
+                    );
+                }
+                if (requestedShift == ShiftType.EVENING && nextShift == ShiftType.MORNING) {
+                    return new DatePreferencePreviewResponse(
+                            employeeId,
+                            employee.getEmployeeCode(),
+                            fullName,
+                            date,
+                            requestedShift,
+                            currentPlanned,
+                            "GENERAL",
                             "CONFLICT",
                             "Insufficient rest interval (<12 hours) before next morning duty.",
                             false

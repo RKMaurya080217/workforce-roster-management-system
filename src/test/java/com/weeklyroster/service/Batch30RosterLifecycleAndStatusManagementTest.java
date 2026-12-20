@@ -107,29 +107,29 @@ class Batch30RosterLifecycleAndStatusManagementTest {
     @Test
     @DisplayName("Batch 30 Test 4: Batch 29 Automation Guard strictly preserved - rejects non-upcoming weeks")
     void test4_Batch29UpcomingWeekSafetyPreserved() {
-        LocalDate farFuture = LocalDate.of(2026, 12, 14);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        LocalDate upcomingMonday = schedulerService.calculateUpcomingWeekStart(today);
+        LocalDate farFuture = upcomingMonday.plusWeeks(4);
         assertThrows(BusinessException.class, () -> schedulerService.executeAutoGeneration(farFuture));
 
-        LocalDate nextNextWeek = LocalDate.now(ZoneId.of("Asia/Kolkata"))
-                .plusWeeks(2)
-                .with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+        LocalDate nextNextWeek = upcomingMonday.plusWeeks(1);
         assertThrows(BusinessException.class, () -> schedulerService.executeAutoGeneration(nextNextWeek));
     }
 
     @Test
     @DisplayName("Batch 30 Test 5: Admin manual generation permitted for any valid future week without automatic cascading")
     void test5_AdminManualGenerationAllowedForAnyWeek() {
-        LocalDate customMonday = LocalDate.of(2026, 12, 14);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        LocalDate upcomingMonday = schedulerService.calculateUpcomingWeekStart(today);
+        LocalDate customMonday = upcomingMonday.plusWeeks(4);
         RosterCycleResponse manualCycle = rosterService.generateWeeklyRoster(customMonday, GenerationMode.MANUAL);
         assertNotNull(manualCycle);
         assertEquals(customMonday, manualCycle.startDate());
-        assertEquals(LocalDate.of(2026, 12, 20), manualCycle.endDate());
+        assertEquals(customMonday.plusDays(6), manualCycle.endDate());
         assertEquals("MANUAL_ADMIN", manualCycle.source());
         assertEquals("FUTURE", manualCycle.classification());
 
         // Ensure automatic scheduler is not affected and still targets only the immediate upcoming week
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
-        LocalDate upcomingMonday = schedulerService.calculateUpcomingWeekStart(today);
         assertTrue(schedulerService.isAutomaticGenerationAllowed(upcomingMonday, today));
         assertFalse(schedulerService.isAutomaticGenerationAllowed(customMonday, today));
     }

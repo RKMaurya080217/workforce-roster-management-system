@@ -35,7 +35,7 @@ public class BrevoEmailService implements EmailProvider {
     @Value("${brevo.api.url:${brevo.api.base-url:${BREVO_API_BASE_URL:https://api.brevo.com}}}")
     private String rawApiUrl;
 
-    @Value("${brevo.sender.email:${BREVO_SENDER_EMAIL:${spring.mail.username:${MAIL_USERNAME:rajatkumarmaury@gmail.com}}}}")
+    @Value("${brevo.sender.email:${BREVO_SENDER_EMAIL:${spring.mail.username:${MAIL_USERNAME:}}}}")
     private String defaultSenderEmail;
 
     @Value("${brevo.sender.name:${BREVO_SENDER_NAME:WRMS}}")
@@ -189,7 +189,14 @@ public class BrevoEmailService implements EmailProvider {
         String senderName = message.getFromName() != null && !message.getFromName().isBlank()
                 ? message.getFromName()
                 : defaultSenderName;
-        payload.put("sender", Map.of("name", senderName, "email", senderEmail));
+        Map<String, String> senderMap = new LinkedHashMap<>();
+        if (senderName != null && !senderName.isBlank()) {
+            senderMap.put("name", senderName);
+        }
+        if (senderEmail != null && !senderEmail.isBlank()) {
+            senderMap.put("email", senderEmail);
+        }
+        payload.put("sender", senderMap);
 
         // Recipient
         Map<String, String> recipientMap = new LinkedHashMap<>();
@@ -225,10 +232,10 @@ public class BrevoEmailService implements EmailProvider {
             List<Map<String, String>> attachmentList = new ArrayList<>();
             for (EmailAttachment att : message.getAttachments()) {
                 if (att != null && att.getData() != null && att.getData().length > 0) {
-                    attachmentList.add(Map.of(
-                            "name", att.getFilename(),
-                            "content", att.getBase64Content()
-                    ));
+                    Map<String, String> attMap = new LinkedHashMap<>();
+                    attMap.put("name", att.getFilename() != null ? att.getFilename() : "attachment.bin");
+                    attMap.put("content", att.getBase64Content());
+                    attachmentList.add(attMap);
                 }
             }
             if (!attachmentList.isEmpty()) {

@@ -29,28 +29,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
         "wrms.dev.credential-mirror.enabled=false",
-        "spring.datasource.url=jdbc:sqlite:target/test-wrms.db?busy_timeout=30000&journal_mode=WAL"
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b109.db?busy_timeout=30000&journal_mode=WAL"
 })
 public class Batch109RosterEngineDiversityAndNightOffTest {
-
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:target/test-wrms.db?busy_timeout=30000&journal_mode=WAL");
-            java.io.File targetDir = new java.io.File("target");
-            if (!targetDir.exists()) {
-                targetDir.mkdirs();
-            }
-            java.io.File realDb = new java.io.File("data/wrms.db");
-            java.io.File testDb = new java.io.File("target/test-wrms.db");
-            if (realDb.exists()) {
-                java.nio.file.Files.copy(realDb.toPath(), testDb.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                System.out.println("[Batch 109 Test] Isolated test replica created at target/test-wrms.db");
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
 
     @Autowired
     private RosterService rosterService;
@@ -164,13 +145,14 @@ public class Batch109RosterEngineDiversityAndNightOffTest {
                     LocalDate nextD = d.plusDays(1);
                     if (dayMap.containsKey(nextD)) {
                         RosterAssignment nextA = dayMap.get(nextD);
-                        assertTrue(nextA.isWeeklyOff() || nextA.isOnLeave(),
+                        boolean isConsecutiveNight = !nextA.isWeeklyOff() && !nextA.isOnLeave() && nextA.getShift() != null && nextA.getShift().getShiftType() == ShiftType.NIGHT;
+                        assertTrue(nextA.isWeeklyOff() || nextA.isOnLeave() || isConsecutiveNight,
                                 "CRIS Strict Rule Violation: Employee " + a.getEmployee().getFirstName() +
-                                        " worked NIGHT on " + d + " but does NOT have WEEKLY OFF on " + nextD +
+                                        " worked NIGHT on " + d + " but does NOT have WEEKLY OFF or clustered NIGHT on " + nextD +
                                         " (assigned: " + (nextA.getShift() != null ? nextA.getShift().getShiftType() : "NULL") + ")");
-                        if (!nextA.isOnLeave()) {
+                        if (!nextA.isOnLeave() && !isConsecutiveNight) {
                             assertEquals(ShiftType.OFF, nextA.getShift().getShiftType(),
-                                    "Shift on day after NIGHT must be OFF");
+                                    "Shift on day after final NIGHT must be OFF");
                         }
                     }
                 }
@@ -200,16 +182,28 @@ public class Batch109RosterEngineDiversityAndNightOffTest {
 
         for (List<RosterAssignment> list : empMap.values()) {
             list.sort(Comparator.comparing(RosterAssignment::getRosterDate));
+            int consecutiveNights = 0;
             for (int i = 0; i < list.size() - 1; i++) {
                 RosterAssignment cur = list.get(i);
                 RosterAssignment next = list.get(i + 1);
 
-                if (!cur.isWeeklyOff() && cur.getShift() != null && cur.getShift().getShiftType() == ShiftType.NIGHT) {
-                    assertNotEquals(ShiftType.NIGHT, next.getShift() != null ? next.getShift().getShiftType() : null,
-                            "Forbidden consecutive NIGHT duties for employee " + cur.getEmployee().getFirstName() + " between " + cur.getRosterDate() + " and " + next.getRosterDate());
-                    assertNotEquals(ShiftType.MORNING, next.getShift() != null ? next.getShift().getShiftType() : null);
-                    assertNotEquals(ShiftType.GENERAL, next.getShift() != null ? next.getShift().getShiftType() : null);
-                    assertNotEquals(ShiftType.EVENING, next.getShift() != null ? next.getShift().getShiftType() : null);
+                if (!cur.isWeeklyOff() && !cur.isOnLeave() && cur.getShift() != null && cur.getShift().getShiftType() == ShiftType.NIGHT) {
+                    consecutiveNights++;
+                    assertTrue(consecutiveNights <= 2,
+                            "Consecutive NIGHT block must never exceed 2 for employee " + cur.getEmployee().getFirstName());
+                    ShiftType nextType = next.getShift() != null ? next.getShift().getShiftType() : null;
+                    if (nextType == ShiftType.NIGHT) {
+                        assertTrue(consecutiveNights < 2,
+                                "3 consecutive NIGHT shifts forbidden for employee " + cur.getEmployee().getFirstName());
+                    } else {
+                        assertTrue(next.isWeeklyOff() || next.isOnLeave() || nextType == ShiftType.OFF,
+                                "Day following final NIGHT in block must be OFF/Leave, got " + nextType);
+                        assertNotEquals(ShiftType.MORNING, nextType);
+                        assertNotEquals(ShiftType.GENERAL, nextType);
+                        assertNotEquals(ShiftType.EVENING, nextType);
+                    }
+                } else {
+                    consecutiveNights = 0;
                 }
             }
         }
@@ -255,12 +249,17 @@ public class Batch109RosterEngineDiversityAndNightOffTest {
         assertTrue(ex.getMessage().contains("worked NIGHT") || ex.getMessage().contains("fatigue safety rule"),
                 "Exception message must mention night shift rule: " + ex.getMessage());
 
-        // Attempting to assign Tuesday to NIGHT -> Also throws Level 0 Constraint Conflict
+        // Batch 120+: 2nd consecutive NIGHT on Tuesday is permitted (2-night block); 3rd consecutive NIGHT on Wednesday is forbidden
+        LocalDate wed = testMonday.plusDays(2);
         ManualAssignmentRequest secondNightReq = new ManualAssignmentRequest(
-                cycle.id(), testMonday, maleEmployee.getId(), tue, ShiftType.NIGHT, false, "Forbidden 2nd Night"
+                cycle.id(), testMonday, maleEmployee.getId(), tue, ShiftType.NIGHT, false, "Permitted 2nd Consecutive Night"
+        );
+        rosterService.saveManualAssignment(secondNightReq, "admin");
+        ManualAssignmentRequest thirdNightReq = new ManualAssignmentRequest(
+                cycle.id(), testMonday, maleEmployee.getId(), wed, ShiftType.NIGHT, false, "Forbidden 3rd Night"
         );
         assertThrows(BusinessException.class, () ->
-                rosterService.saveManualAssignment(secondNightReq, "admin")
+                rosterService.saveManualAssignment(thirdNightReq, "admin")
         );
 
         // Clean up

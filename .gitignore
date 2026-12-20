@@ -1,6 +1,7 @@
 /target/
 .local/
 *.local
+backups/
 data/*.db
 data/*.db-*
 data/*.bak*

@@ -27,6 +27,9 @@ public class ShiftHandoverService {
     private final EmployeeActivityLogService activityLogService;
     private final AuditService auditService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.weeklyroster.repository.RosterAssignmentRepository assignmentRepository;
+
     public ShiftHandoverService(ShiftHandoverRepository handoverRepository,
                                 ShiftRepository shiftRepository,
                                 EmployeeRepository employeeRepository,
@@ -60,6 +63,64 @@ public class ShiftHandoverService {
         return handoverRepository.findTop20ByOrderByHandoverDateDescCreatedAtDesc().stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<HandoverResponse> getRecentHandoversForEmployee(Long employeeId) {
+        if (employeeId == null) {
+            return List.of();
+        }
+        Employee viewer = employeeRepository.findById(employeeId).orElse(null);
+        return handoverRepository.findTop20ByOrderByHandoverDateDescCreatedAtDesc().stream()
+                .filter(h -> canEmployeeViewHandover(h, employeeId, viewer))
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public boolean canEmployeeViewHandoverById(Long handoverId, Employee viewer) {
+        if (handoverId == null || viewer == null || viewer.getId() == null) {
+            return false;
+        }
+        return handoverRepository.findById(handoverId)
+                .map(h -> canEmployeeViewHandover(h, viewer.getId(), viewer))
+                .orElse(false);
+    }
+
+    private boolean canEmployeeViewHandover(ShiftHandover h, Long viewerId, Employee viewer) {
+        if (h == null || viewerId == null) {
+            return false;
+        }
+        if (h.getFromEmployee() != null && viewerId.equals(h.getFromEmployee().getId())) {
+            return true;
+        }
+        if (h.getToEmployee() != null) {
+            return viewerId.equals(h.getToEmployee().getId());
+        }
+        // Open handover (toEmployee == null): restrict to matching team/department and relevant shift date
+        if (viewer == null) {
+            return false;
+        }
+        Employee from = h.getFromEmployee();
+        if (from != null) {
+            if (from.isDevelopmentTeam() != viewer.isDevelopmentTeam()) {
+                return false;
+            }
+            if (from.getDepartment() != null && !from.getDepartment().isBlank()) {
+                if (viewer.getDepartment() == null || !from.getDepartment().equalsIgnoreCase(viewer.getDepartment())) {
+                    return false;
+                }
+            }
+        }
+        if (assignmentRepository != null && h.getHandoverDate() != null) {
+            LocalDate handoverDate = h.getHandoverDate();
+            List<RosterAssignment> nearbyAssignments = assignmentRepository.findByEmployeeIdAndRosterDateBetween(
+                    viewerId, handoverDate, handoverDate.plusDays(1));
+            return nearbyAssignments.stream().anyMatch(a ->
+                    !a.isWeeklyOff() && !a.isOnLeave()
+                            && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF);
+        }
+        return true;
     }
 
     @Transactional(readOnly = true)
@@ -141,8 +202,14 @@ public class ShiftHandoverService {
         ShiftHandover h = handoverRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Handover not found with id: " + id));
 
+        if (h.getFromEmployee() != null && h.getFromEmployee().getId().equals(employeeId)) {
+            throw new BusinessException("Handover creator cannot acknowledge their own handover.");
+        }
         if (h.getToEmployee() != null && !h.getToEmployee().getId().equals(employeeId)) {
             throw new BusinessException("Only the designated incoming employee can acknowledge this handover.");
+        }
+        if (h.getStatus() != HandoverStatus.OPEN && h.getStatus() != HandoverStatus.IN_PROGRESS) {
+            throw new BusinessException("Only open or in-progress handovers can be acknowledged. Current status: " + h.getStatus());
         }
 
         h.setStatus(HandoverStatus.ACKNOWLEDGED);
@@ -174,18 +241,28 @@ public class ShiftHandoverService {
         ShiftHandover h = handoverRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Handover not found with id: " + id));
 
-        if (!isAdmin && !h.getFromEmployee().getId().equals(employeeId) &&
-                (h.getToEmployee() == null || !h.getToEmployee().getId().equals(employeeId))) {
+        boolean isCreator = h.getFromEmployee() != null && h.getFromEmployee().getId().equals(employeeId);
+        boolean isReliever = h.getToEmployee() != null && h.getToEmployee().getId().equals(employeeId);
+        if (!isAdmin && !isCreator && !isReliever) {
             throw new BusinessException("You are not authorized to update this handover note.");
         }
 
         if (req.toEmployeeId() != null) {
+            if (!isAdmin && !isCreator) {
+                throw new BusinessException("Only an administrator or the handover creator may reassign the recipient.");
+            }
+            if (h.getFromEmployee() != null && req.toEmployeeId().equals(h.getFromEmployee().getId())) {
+                throw new BusinessException("An employee cannot handover a shift to themselves.");
+            }
             Employee toEmp = employeeRepository.findById(req.toEmployeeId())
                     .orElseThrow(() -> new ResourceNotFoundException("Target Employee not found with id: " + req.toEmployeeId()));
             h.setToEmployee(toEmp);
         }
 
         if (req.summary() != null && !req.summary().isBlank()) {
+            if (!isAdmin && !isCreator) {
+                throw new BusinessException("Only an administrator or the handover creator may edit the handover summary.");
+            }
             h.setSummary(req.summary().trim());
         }
         if (req.pendingTasks() != null) {

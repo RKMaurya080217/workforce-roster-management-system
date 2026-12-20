@@ -37,14 +37,15 @@ public class EnterpriseImageExporter {
         int headerBannerH = 110;
         int colHeaderH = 44;
         int footerH = 50;
-        int totalRows = rows.size() - 1;
+        int maxRowsToRender = 400;
+        int totalRows = Math.min(rows.size() - 1, maxRowsToRender);
 
         int tableW = Math.max(1200, colCount * 180);
         int totalW = tableW + 80;
         int totalH = headerBannerH + colHeaderH + (totalRows * rowHeight) + footerH + 40;
 
-        // Ensure reasonable bounds
-        totalH = Math.max(300, totalH);
+        // Ensure reasonable bounds to avoid OOM on large exports
+        totalH = Math.max(300, Math.min(16000, totalH));
 
         BufferedImage img = new BufferedImage(totalW, totalH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
@@ -94,7 +95,7 @@ public class EnterpriseImageExporter {
 
         // 3. Table Rows
         g.setFont(getSafeFont("Segoe UI", Font.PLAIN, 13));
-        for (int r = 1; r < rows.size(); r++) {
+        for (int r = 1; r <= totalRows; r++) {
             String[] rowData = rows.get(r);
 
             // Alternate Row Colors
@@ -129,7 +130,10 @@ public class EnterpriseImageExporter {
                     g.setFont(getSafeFont("Segoe UI", Font.PLAIN, 13));
                 }
 
+                java.awt.Shape oldClip = g.getClip();
+                g.clipRect(cellX + 2, currentY + 1, Math.max(1, colW - 4), rowHeight - 2);
                 g.drawString(truncate(val, 24), cellX + 12, currentY + 23);
+                g.setClip(oldClip);
 
                 // Column dividers
                 if (c > 0) {

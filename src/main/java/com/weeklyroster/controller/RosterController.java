@@ -38,6 +38,9 @@ public class RosterController {
     private final RosterEmailService rosterEmailService;
     private final com.weeklyroster.service.RosterSchedulerService rosterSchedulerService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.weeklyroster.repository.RosterCycleRepository cycleRepository;
+
     @org.springframework.beans.factory.annotation.Autowired
     public RosterController(RosterService rosterService,
                             RosterEmailService rosterEmailService,
@@ -98,9 +101,10 @@ public class RosterController {
     }
 
     @GetMapping(value = "/cycle/{id}/export/excel", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    public ResponseEntity<byte[]> exportExcel(@PathVariable("id") Long id) {
-        byte[] bytes = rosterService.exportExcel(id);
+    public ResponseEntity<byte[]> exportExcel(@PathVariable("id") Long id, org.springframework.security.core.Authentication auth) {
         RosterCycleResponse cycle = rosterService.cycle(id);
+        enforcePublishedAccessForEmployee(cycle, auth);
+        byte[] bytes = rosterService.exportExcel(id);
         String filename = "WRMS_Roster_" + cycle.startDate() + "_to_" + cycle.endDate() + ".xlsx";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
@@ -109,14 +113,30 @@ public class RosterController {
     }
 
     @GetMapping(value = "/cycle/{id}/export/image", produces = MediaType.IMAGE_PNG_VALUE)
-    public ResponseEntity<byte[]> exportImage(@PathVariable("id") Long id) {
-        byte[] bytes = rosterService.exportImage(id);
+    public ResponseEntity<byte[]> exportImage(@PathVariable("id") Long id, org.springframework.security.core.Authentication auth) {
         RosterCycleResponse cycle = rosterService.cycle(id);
+        enforcePublishedAccessForEmployee(cycle, auth);
+        byte[] bytes = rosterService.exportImage(id);
         String filename = "WRMS_Roster_" + cycle.startDate() + "_to_" + cycle.endDate() + ".png";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
                 .header(HttpHeaders.CONTENT_TYPE, MediaType.IMAGE_PNG_VALUE)
                 .body(bytes);
+    }
+
+    private void enforcePublishedAccessForEmployee(RosterCycleResponse cycle, org.springframework.security.core.Authentication auth) {
+        boolean isAdmin = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (isAdmin) {
+            return;
+        }
+        RosterStatus status = cycle != null ? cycle.status() : null;
+        boolean employeeVisible = status == RosterStatus.FINAL
+                || status == RosterStatus.PUBLISHED
+                || status == RosterStatus.LOCKED;
+        if (!employeeVisible) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied: Roster cycle is not yet published.");
+        }
     }
 
     @PostMapping(value = "/generate-candidates", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -207,6 +227,13 @@ public class RosterController {
     @PostMapping(value = "/cycle/{id}/email/retry", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<List<EmailDeliveryLogResponse>> retryEmail(@PathVariable("id") Long id) {
+        RosterCycleResponse cycleResponse = rosterService.cycle(id);
+        if (cycleResponse.status() != RosterStatus.PUBLISHED
+                && cycleResponse.status() != RosterStatus.FINAL
+                && cycleResponse.status() != RosterStatus.LOCKED) {
+            throw new BusinessException("Cannot retry roster emails: Cycle #" + id + " is in "
+                    + cycleResponse.status() + " status. Emails can ONLY be sent or retried after the roster is Finalized & Published.");
+        }
         return ResponseEntity.ok(rosterEmailService.retryFailedEmails(id));
     }
 

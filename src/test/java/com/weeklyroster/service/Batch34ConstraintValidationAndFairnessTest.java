@@ -75,7 +75,7 @@ public class Batch34ConstraintValidationAndFairnessTest {
 
         List<RosterAssignmentResponse> assignments = res.assignments();
         List<Employee> activeMales = employeeRepository.findByActiveTrueOrderByIdAsc().stream()
-                .filter(e -> e.getGender() == Gender.MALE)
+                .filter(e -> e.getGender() == Gender.MALE && !e.isDevelopmentTeam())
                 .toList();
 
         Map<Long, List<RosterAssignmentResponse>> byEmp = assignments.stream()

@@ -62,6 +62,14 @@ public class RecurringShiftPreferenceService {
     }
 
     public RecurringShiftPreferenceResponse create(RecurringShiftPreferenceRequest req, String adminUsername) {
+        if (req != null && req.employeeId() != null && req.dayOfWeek() != null) {
+            RecurringPreferenceType prefType = req.preferenceType() != null ? req.preferenceType() : RecurringPreferenceType.PREFERRED;
+            List<RecurringShiftPreference> existing = recurringRepository.findByEmployeeIdAndDayOfWeek(req.employeeId(), req.dayOfWeek());
+            boolean hasActiveMatching = existing.stream().anyMatch(r -> r.isActive() && (r.getPreferenceType() == prefType || r.getShiftType() == req.shiftType()));
+            if (hasActiveMatching) {
+                throw new BusinessException("A recurring preference already exists for this employee on " + req.dayOfWeek() + ". Update or delete the existing rule instead.");
+            }
+        }
         return createOrUpdate(req, adminUsername);
     }
 

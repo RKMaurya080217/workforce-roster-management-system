@@ -26,7 +26,7 @@ import org.springframework.core.env.MapPropertySource;
  *
  * Retains safe local development fallbacks (localhost:3306 / 8080) when Railway variables are not present.
  */
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class RailwayEnvironmentPostProcessor implements EnvironmentPostProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(RailwayEnvironmentPostProcessor.class);
@@ -59,7 +59,8 @@ public class RailwayEnvironmentPostProcessor implements EnvironmentPostProcessor
                 "DB_URL",
                 "JDBC_DATABASE_URL"));
 
-        ParsedUrl parsedUrl = (rawUrl != null && !rawUrl.isBlank() && !rawUrl.contains("localhost:3306"))
+        boolean isSqliteRawUrl = rawUrl != null && rawUrl.toLowerCase(java.util.Locale.ROOT).startsWith("jdbc:sqlite:");
+        ParsedUrl parsedUrl = (rawUrl != null && !rawUrl.isBlank() && !isSqliteRawUrl && !rawUrl.contains("localhost:3306"))
                 ? parseMysqlUrl(rawUrl)
                 : null;
 
@@ -87,8 +88,7 @@ public class RailwayEnvironmentPostProcessor implements EnvironmentPostProcessor
                 || "production".equalsIgnoreCase(cleanValue(getFirstNonBlank(environment, "SPRING_PROFILES_ACTIVE", "spring.profiles.active")));
 
         boolean isTest = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("test"))
-                || "test".equalsIgnoreCase(cleanValue(getFirstNonBlank(environment, "SPRING_PROFILES_ACTIVE", "spring.profiles.active")))
-                || "test".equalsIgnoreCase(System.getProperty("spring.profiles.active"));
+                || "test".equalsIgnoreCase(cleanValue(getFirstNonBlank(environment, "SPRING_PROFILES_ACTIVE", "spring.profiles.active")));
 
         if (isRailwayOrRemote || isExplicitProd) {
             // PRODUCTION / MYSQL MODE: Preserve 100% of existing Railway MySQL configuration

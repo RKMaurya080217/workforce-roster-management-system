@@ -98,8 +98,14 @@ public class EmployeePreferenceController {
     @PostMapping
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Operation(summary = "Submit a shift preference request (Admin only)")
-    public ResponseEntity<PreferenceResponse> submitPreference(@Valid @RequestBody PreferenceSubmitRequest req, Authentication auth) {
-        Employee emp = resolveEmployee(auth);
+    public ResponseEntity<PreferenceResponse> submitPreference(
+            @RequestParam(required = false) Long employeeId,
+            @Valid @RequestBody PreferenceSubmitRequest req,
+            Authentication auth) {
+        Employee emp = (employeeId != null)
+                ? employeeRepository.findById(employeeId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId))
+                : resolveEmployee(auth);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(preferenceService.submitPreference(emp.getId(), req, auth.getName()));
     }
@@ -107,17 +113,24 @@ public class EmployeePreferenceController {
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Operation(summary = "Update an existing shift preference request (Admin only)")
-    public ResponseEntity<PreferenceResponse> updatePreference(@PathVariable Long id, @Valid @RequestBody PreferenceSubmitRequest req, Authentication auth) {
-        Employee emp = resolveEmployee(auth);
-        return ResponseEntity.ok(preferenceService.updatePreference(emp.getId(), id, req, auth.getName()));
+    public ResponseEntity<PreferenceResponse> updatePreference(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long employeeId,
+            @Valid @RequestBody PreferenceSubmitRequest req,
+            Authentication auth) {
+        Long targetEmpId = (employeeId != null) ? employeeId : preferenceService.getPreferenceOwnerEmployeeId(id);
+        return ResponseEntity.ok(preferenceService.updatePreference(targetEmpId, id, req, auth.getName()));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Operation(summary = "Clear/reset a shift preference request (Admin only)")
-    public ResponseEntity<Void> deletePreference(@PathVariable Long id, Authentication auth) {
-        Employee emp = resolveEmployee(auth);
-        preferenceService.deletePreference(emp.getId(), id, auth.getName());
+    public ResponseEntity<Void> deletePreference(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long employeeId,
+            Authentication auth) {
+        Long targetEmpId = (employeeId != null) ? employeeId : preferenceService.getPreferenceOwnerEmployeeId(id);
+        preferenceService.deletePreference(targetEmpId, id, auth.getName());
         return ResponseEntity.noContent().build();
     }
 

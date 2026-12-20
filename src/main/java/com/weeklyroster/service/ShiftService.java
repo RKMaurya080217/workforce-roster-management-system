@@ -84,6 +84,73 @@ public class ShiftService {
         Shift shift = shiftRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Shift not found with id: " + id));
 
+        boolean hasStart = request.startTime() != null;
+        boolean hasEnd = request.endTime() != null;
+        if (hasStart != hasEnd) {
+            throw new BusinessException("Both start time and end time must be provided when updating shift timings");
+        }
+
+        if (hasStart && hasEnd) {
+            if (shift.getShiftType() == ShiftType.OFF) {
+                throw new BusinessException("Weekly OFF does not have configurable working hours");
+            }
+            if (request.startTime().equals(request.endTime())) {
+                throw new BusinessException("Shift start time and end time cannot be identical");
+            }
+            boolean crossesMidnight = request.endTime().isBefore(request.startTime());
+            boolean resolvedOvernight = crossesMidnight;
+            if (request.overnight() != null && request.overnight() != crossesMidnight) {
+                if (crossesMidnight) {
+                    throw new BusinessException("Shifts ending earlier than start time cross midnight and must be marked overnight");
+                }
+                throw new BusinessException("Overnight flag cannot be enabled unless end time is earlier than start time");
+            }
+            long durationMins = Shift.computeDurationMinutes(shift.getShiftType(), request.startTime(), request.endTime(), resolvedOvernight);
+            if (durationMins < 60 || durationMins > 16L * 60L) {
+                throw new BusinessException("Shift duration must be between 1 hour and 16 hours");
+            }
+            for (Shift other : shiftRepository.findByActiveTrueOrderByIdAsc()) {
+                if (!other.getId().equals(shift.getId())
+                        && other.getShiftType() != ShiftType.OFF
+                        && request.startTime().equals(other.getStartTime())
+                        && request.endTime().equals(other.getEndTime())) {
+                    throw new BusinessException("Shift timing conflicts directly with " + other.getShiftType().name() + " shift");
+                }
+            }
+
+            String oldTiming = shift.getTimingDisplay();
+            shift.setStartTime(request.startTime());
+            shift.setEndTime(request.endTime());
+            shift.setOvernight(resolvedOvernight);
+
+            if (auditService != null && !oldTiming.equals(shift.getTimingDisplay())) {
+                try {
+                    auditService.log(
+                            AuditAction.SHIFT_CAPACITY_UPDATED,
+                            "SHIFT",
+                            shift.getId(),
+                            null,
+                            null,
+                            null,
+                            "timing=" + oldTiming,
+                            "timing=" + shift.getTimingDisplay(),
+                            "Shift " + shift.getShiftType() + " timings updated to " + shift.getTimingDisplay(),
+                            "MANUAL"
+                    );
+                } catch (Exception ignored) {
+                    // Non-fatal audit log protection
+                }
+            }
+        } else if (request.overnight() != null && shift.getShiftType() != ShiftType.OFF) {
+            if (shift.getStartTime() != null && shift.getEndTime() != null) {
+                boolean crossesMidnight = shift.getEndTime().isBefore(shift.getStartTime());
+                if (request.overnight() != crossesMidnight) {
+                    throw new BusinessException("Overnight setting must match start/end time crossing midnight");
+                }
+            }
+            shift.setOvernight(request.overnight());
+        }
+
         if (request.capacity() != null) {
             int oldCap = shift.getCapacity();
             shift.setCapacity(request.capacity());
@@ -106,18 +173,60 @@ public class ShiftService {
                 }
             }
         }
-        if (request.startTime() != null) {
-            shift.setStartTime(request.startTime());
-        }
-        if (request.endTime() != null) {
-            shift.setEndTime(request.endTime());
-        }
-        if (request.overnight() != null) {
-            shift.setOvernight(request.overnight());
-        }
 
+        Shift persisted = shiftRepository.save(shift);
+        if (persisted != null) {
+            shift = persisted;
+        }
         long activeEmployees = employeeRepository != null ? employeeRepository.countByActiveTrue() : 7;
         return toResponse(shift, (int) activeEmployees);
+    }
+
+    @Transactional
+    public List<ShiftResponse> resetDefaultTimings() {
+        for (Shift shift : shiftRepository.findByActiveTrueOrderByIdAsc()) {
+            ShiftType type = shift.getShiftType();
+            String oldTiming = shift.getTimingDisplay();
+            if (type == ShiftType.MORNING) {
+                shift.setStartTime(java.time.LocalTime.of(7, 0));
+                shift.setEndTime(java.time.LocalTime.of(15, 0));
+                shift.setOvernight(false);
+            } else if (type == ShiftType.GENERAL) {
+                shift.setStartTime(java.time.LocalTime.of(9, 30));
+                shift.setEndTime(java.time.LocalTime.of(18, 0));
+                shift.setOvernight(false);
+            } else if (type == ShiftType.EVENING) {
+                shift.setStartTime(java.time.LocalTime.of(14, 0));
+                shift.setEndTime(java.time.LocalTime.of(22, 0));
+                shift.setOvernight(false);
+            } else if (type == ShiftType.NIGHT) {
+                shift.setStartTime(java.time.LocalTime.of(22, 0));
+                shift.setEndTime(java.time.LocalTime.of(7, 0));
+                shift.setOvernight(true);
+            } else if (type == ShiftType.OFF) {
+                shift.setStartTime(null);
+                shift.setEndTime(null);
+                shift.setOvernight(false);
+            }
+            shiftRepository.save(shift);
+            if (auditService != null && !oldTiming.equals(shift.getTimingDisplay())) {
+                try {
+                    auditService.log(
+                            AuditAction.SHIFT_CAPACITY_UPDATED,
+                            "SHIFT",
+                            shift.getId(),
+                            null,
+                            null,
+                            null,
+                            "timing=" + oldTiming,
+                            "timing=" + shift.getTimingDisplay(),
+                            "Shift " + type + " timings restored to default: " + shift.getTimingDisplay(),
+                            "MANUAL"
+                    );
+                } catch (Exception ignored) {}
+            }
+        }
+        return allActive();
     }
 
     public ShiftResponse toResponse(Shift shift) {

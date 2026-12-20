@@ -9,15 +9,32 @@ COPY src ./src
 # Package production executable JAR (tests skipped during image build)
 RUN mvn clean package -DskipTests=true
 
-# Step 2: Production JRE 17 Runtime with Linux fonts for AWT headless export
-FROM eclipse-temurin:17-jre-jammy
+# Step 2: Production JRE 17 Runtime (Ubuntu 24.04 Noble) with fonts and Tesseract 5.3.x libs matching Tess4J 5.11.0
+FROM eclipse-temurin:17-jre-noble
 WORKDIR /app
 
-# Install fontconfig and DejaVu TrueType fonts for headless image export support (with network retry and non-fatal fallback)
-RUN (apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && \
-     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::Retries=3 -o Acquire::http::Timeout=20 fontconfig fonts-dejavu-core && \
-     apt-get clean && \
-     rm -rf /var/lib/apt/lists/*) || echo "[WARN] Font packages installation skipped or partially completed; continuing image build"
+# Install fontconfig, DejaVu TrueType fonts, and Tesseract 5.3.x / Leptonica runtime libs for Tess4J (JNA)
+# plus tesseract-ocr CLI / eng traineddata for image health & toolchain verification.
+RUN apt-get update -y -o Acquire::Retries=3 -o Acquire::http::Timeout=20 && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
+        fontconfig \
+        fonts-dejavu-core \
+        libgomp1 \
+        liblept5 \
+        libtesseract5 \
+        tesseract-ocr \
+        tesseract-ocr-eng && \
+    ARCH_DIR="/usr/lib/$(uname -m)-linux-gnu" && \
+    ln -sf "$ARCH_DIR/libtesseract.so.5" "$ARCH_DIR/libtesseract.so" && \
+    ln -sf "$ARCH_DIR/liblept.so.5" "$ARCH_DIR/libleptonica.so" && \
+    ln -sf "$ARCH_DIR/liblept.so.5" "$ARCH_DIR/liblept.so" && \
+    ldconfig && \
+    test -e "$ARCH_DIR/libtesseract.so" && \
+    test -e "$ARCH_DIR/libleptonica.so" && \
+    tesseract --version && \
+    tesseract --list-langs 2>&1 | grep -Eq '(^|[[:space:]])eng([[:space:]]|$)' && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
 # Copy the built JAR from builder stage
 COPY --from=builder /app/target/weekly-roster-management-system-1.0.0.jar app.jar
@@ -30,4 +47,4 @@ ENV JAVA_OPTS="-Duser.timezone=Asia/Kolkata -Djava.awt.headless=true -XX:+UseSer
 EXPOSE 8080
 
 # Launch Spring Boot with dynamic Railway $PORT resolution
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Dserver.port=${PORT:-8080} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Dserver.port=${PORT:-8080} -jar app.jar"]

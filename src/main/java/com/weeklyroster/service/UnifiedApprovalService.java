@@ -61,6 +61,11 @@ public class UnifiedApprovalService {
     }
 
     @Transactional(readOnly = true)
+    public LeaveService.LeaveImpactPreviewResponse previewLeaveImpact(Long id) {
+        return leaveService.previewImpact(id);
+    }
+
+    @Transactional(readOnly = true)
     public UnifiedApprovalsResponse getAllPending() {
         List<ProfileChangeRequestResponse> profilePending = profileChangeRequestService.getPendingRequests();
         List<LeaveResponse> leavePending = leaveService.pending();

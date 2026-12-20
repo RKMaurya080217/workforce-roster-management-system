@@ -90,7 +90,7 @@ public class NotificationController {
         if (userRepository == null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "User repository unavailable"));
         }
-        User user = userRepository.findByUsername(username).orElse(null);
+        User user = userRepository.findByUsernameIgnoreCase(username).orElse(null);
         if (user == null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "User record not found"));
         }
@@ -108,6 +108,45 @@ public class NotificationController {
         return ResponseEntity.ok(Map.of(
                 "success", ok,
                 "message", ok ? "Device token registered successfully" : "Registration failed"
+        ));
+    }
+
+    @PostMapping("/admin/send")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<Map<String, Object>> sendAdminLiveNotification(@RequestBody Map<String, Object> body) {
+        String title = body != null && body.get("title") != null ? String.valueOf(body.get("title")).trim() : "WRMS Admin Notification";
+        String message = body != null && body.get("message") != null ? String.valueOf(body.get("message")).trim() : "";
+        if (title.isBlank() || message.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Both title and message are required."));
+        }
+        Long targetEmployeeId = null;
+        if (body != null && body.get("employeeId") != null && !String.valueOf(body.get("employeeId")).isBlank()) {
+            targetEmployeeId = Long.valueOf(String.valueOf(body.get("employeeId")));
+        }
+
+        int delivered = 0;
+        if (targetEmployeeId != null) {
+            if (userRepository != null) {
+                Long empId = targetEmployeeId;
+                List<User> matches = userRepository.findAll().stream()
+                        .filter(u -> u.getEmployee() != null && empId.equals(u.getEmployee().getId()))
+                        .toList();
+                for (User u : matches) {
+                    var created = notificationService.createNotification(
+                            u.getUsername(), empId, title, message,
+                            com.weeklyroster.entity.NotificationType.ADMIN_ALERT, "notifications", null);
+                    if (created != null) delivered++;
+                }
+            }
+        } else {
+            notificationService.notifyAllActiveEmployees(
+                    title, message, com.weeklyroster.entity.NotificationType.ADMIN_ALERT, "notifications", null);
+            delivered = 1;
+        }
+        return ResponseEntity.ok(Map.of(
+                "success", delivered > 0,
+                "deliveredCount", delivered,
+                "message", delivered > 0 ? "Notification delivered via real-time SSE stream." : "Target employee user account not found."
         ));
     }
 }

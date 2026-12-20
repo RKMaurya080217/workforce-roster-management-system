@@ -180,16 +180,19 @@ class Batch28EmailAutomationAndShutdownHardeningTest {
         List<EmailDeliveryLogResponse> futureLogs = emailService.distributeRosterEmails(futureCycle, futureResp, GenerationMode.AUTOMATIC);
         assertTrue(futureLogs.isEmpty(), "Automatic email distribution must reject next-next week");
 
-        RosterCycle dec2026Cycle = new RosterCycle();
-        dec2026Cycle.setId(203L);
-        dec2026Cycle.setStartDate(LocalDate.of(2026, 12, 14));
-        dec2026Cycle.setEndDate(LocalDate.of(2026, 12, 20));
-        dec2026Cycle.setGenerationMode(GenerationMode.AUTOMATIC);
+        LocalDate farFutureStart = upcomingMonday.plusWeeks(4);
+        LocalDate farFutureEnd = farFutureStart.plusDays(6);
 
-        RosterCycleResponse dec2026Resp = new RosterCycleResponse(203L, LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 20), LocalDateTime.now(), List.of());
+        RosterCycle farFutureCycle = new RosterCycle();
+        farFutureCycle.setId(203L);
+        farFutureCycle.setStartDate(farFutureStart);
+        farFutureCycle.setEndDate(farFutureEnd);
+        farFutureCycle.setGenerationMode(GenerationMode.AUTOMATIC);
 
-        List<EmailDeliveryLogResponse> decLogs = emailService.distributeRosterEmails(dec2026Cycle, dec2026Resp, GenerationMode.AUTOMATIC);
-        assertTrue(decLogs.isEmpty(), "Automatic email distribution must reject far-future cycle (Dec 2026)");
+        RosterCycleResponse farFutureResp = new RosterCycleResponse(203L, farFutureStart, farFutureEnd, LocalDateTime.now(), List.of());
+
+        List<EmailDeliveryLogResponse> farFutureLogs = emailService.distributeRosterEmails(farFutureCycle, farFutureResp, GenerationMode.AUTOMATIC);
+        assertTrue(farFutureLogs.isEmpty(), "Automatic email distribution must reject far-future cycle (upcoming + 4 weeks)");
     }
 
     @Test

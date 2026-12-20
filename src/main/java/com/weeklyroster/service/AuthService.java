@@ -170,7 +170,7 @@ public class AuthService {
 			return null;
 		}
 		String username = authentication.getName();
-		User user = userRepository.findByUsername(username).orElse(null);
+		User user = userRepository.findByUsernameIgnoreCase(username).orElse(null);
 		if (user == null) {
 			return null;
 		}
@@ -178,7 +178,7 @@ public class AuthService {
 	}
 
 	private UserProfileResponse profile(User user) {
-		Employee employee = employeeRepository.findByUserUsername(user.getUsername()).orElse(null);
+		Employee employee = employeeRepository.findByUserUsernameIgnoreCase(user.getUsername()).orElse(null);
 		String employeeName = employee == null ? null : employee.getFirstName() + " " + employee.getLastName();
 		return new UserProfileResponse(user.getId(), user.getUsername(), user.getRole(),
 				employee == null ? null : employee.getId(), employeeName);

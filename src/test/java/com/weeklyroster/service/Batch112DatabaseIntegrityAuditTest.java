@@ -1,24 +1,55 @@
 package com.weeklyroster.service;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
+import javax.sql.DataSource;
+import com.weeklyroster.repository.RosterCycleRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import static org.junit.jupiter.api.Assertions.*;
 
+@SpringBootTest
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "wrms.dev.credential-mirror.enabled=false",
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b112.db?busy_timeout=30000&journal_mode=WAL"
+})
 public class Batch112DatabaseIntegrityAuditTest {
 
-    private static final String DB_URL = "jdbc:sqlite:data/wrms.db";
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private RosterService rosterService;
+
+    @Autowired
+    private RosterCycleRepository cycleRepository;
 
     @Test
-    @DisplayName("Batch 112 DB Audit: Verify SQLite database schema, constraints, and zero duplicate records")
+    @DisplayName("Batch 112 DB Audit: Verify isolated SQLite database schema, constraints, and zero duplicate records")
     void testDatabaseIntegrity() throws Exception {
-        try (Connection conn = DriverManager.getConnection(DB_URL)) {
-            assertNotNull(conn, "Connection to data/wrms.db must succeed");
+        if (cycleRepository.count() == 0) {
+            SecurityContextHolder.getContext().setAuthentication(
+                    new UsernamePasswordAuthenticationToken("admin", "admin",
+                            List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+            LocalDate monday = LocalDate.of(2026, 11, 2).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            rosterService.generateWeeklyRoster(monday);
+        }
+        try (Connection conn = dataSource.getConnection()) {
+            assertNotNull(conn, "Connection to isolated SQLite DB must succeed");
 
             try (Statement stmt = conn.createStatement()) {
                 // Discover existing tables

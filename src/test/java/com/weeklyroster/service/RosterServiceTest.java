@@ -234,12 +234,19 @@ class RosterServiceTest {
         RosterCycleResponse response = rosterService.generateWeeklyRoster(startDate);
 
         assertNotNull(response);
-        // Each employee should have exactly 1 weekly off during the 7-day cycle
+        // Each employee should have exactly 1 weekly off during the 7-day cycle (0 for Sunday night worker whose recovery off is Monday of next cycle)
         for (Employee emp : testEmployees) {
             long offCount = response.assignments().stream()
                     .filter(a -> a.employeeId().equals(emp.getId()) && a.weeklyOff())
                     .count();
-            assertTrue(offCount >= 1 && offCount <= 2, "Employee " + emp.getEmployeeCode() + " should have at least 1 weekly off (up to 2 for night recovery)");
+            boolean worksSundayNight = response.assignments().stream()
+                    .anyMatch(a -> a.employeeId().equals(emp.getId()) && a.rosterDate().equals(startDate.plusDays(6))
+                            && a.shiftType() == ShiftType.NIGHT);
+            if (worksSundayNight) {
+                assertEquals(0, offCount, "Employee " + emp.getEmployeeCode() + " assigned Sunday Night receives 0 weekly offs in current cycle (recovery off deferred to Monday of next cycle)");
+            } else {
+                assertTrue(offCount >= 1 && offCount <= 2, "Employee " + emp.getEmployeeCode() + " should have at least 1 weekly off (up to 2 for night recovery)");
+            }
         }
     }
 
@@ -306,6 +313,65 @@ class RosterServiceTest {
         SecurityContextHolder.getContext().setAuthentication(auth);
 
         assertThrows(org.springframework.security.access.AccessDeniedException.class, () -> rosterService.deleteCycle(10L));
+    }
+
+    @Test
+    void testGenerateWeeklyRoster_PrioritizesNightStarvedEmployeeAcrossWeeks() {
+        Shift morning = createShift(1L, ShiftType.MORNING, 1);
+        Shift general = createShift(2L, ShiftType.GENERAL, 1);
+        Shift evening = createShift(3L, ShiftType.EVENING, 1);
+        Shift night = createShift(4L, ShiftType.NIGHT, 1);
+        Shift off = createShift(5L, ShiftType.OFF, 0);
+
+        Employee m1 = createEmployee(101L, "EMP101", "Rajat", "Maurya", Gender.MALE);
+        m1.setMaxNightsPerWeek(3);
+        Employee m2 = createEmployee(102L, "EMP102", "Shriram", "Kumar", Gender.MALE);
+        m2.setMaxNightsPerWeek(3);
+        Employee m3 = createEmployee(103L, "EMP103", "Jeevan", "Singh", Gender.MALE);
+        m3.setMaxNightsPerWeek(3);
+        Employee m4 = createEmployee(104L, "EMP104", "Sambhav", "Sharma", Gender.MALE);
+        m4.setMaxNightsPerWeek(2);
+        Employee f1 = createEmployee(105L, "EMP105", "Prachi", "Mishra", Gender.FEMALE);
+
+        LocalDate startDate = LocalDate.of(2026, 11, 23);
+
+        List<RosterAssignment> sixPastNights = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            RosterAssignment past = new RosterAssignment();
+            past.setShift(night);
+            past.setRosterDate(startDate.minusDays(2 + i * 2L));
+            past.setWeeklyOff(false);
+            past.setOnLeave(false);
+            sixPastNights.add(past);
+        }
+        RosterAssignment onePastNight = new RosterAssignment();
+        onePastNight.setShift(night);
+        onePastNight.setRosterDate(startDate.minusDays(10));
+        onePastNight.setWeeklyOff(false);
+        onePastNight.setOnLeave(false);
+
+        when(assignmentRepository.findWorkedAssignmentsBefore(eq(101L), any(LocalDate.class))).thenReturn(sixPastNights);
+        when(assignmentRepository.findWorkedAssignmentsBefore(eq(102L), any(LocalDate.class))).thenReturn(sixPastNights);
+        when(assignmentRepository.findWorkedAssignmentsBefore(eq(103L), any(LocalDate.class))).thenReturn(sixPastNights);
+        when(assignmentRepository.findWorkedAssignmentsBefore(eq(104L), any(LocalDate.class))).thenReturn(List.of(onePastNight));
+        when(assignmentRepository.findWorkedAssignmentsBefore(eq(105L), any(LocalDate.class))).thenReturn(List.of());
+
+        when(shiftRepository.findByActiveTrueOrderByIdAsc()).thenReturn(List.of(morning, general, evening, night, off));
+        when(employeeRepository.findByActiveTrueOrderByIdAsc()).thenReturn(List.of(m1, m2, m3, m4, f1));
+        when(cycleRepository.findByStartDateAndEndDate(any(LocalDate.class), any(LocalDate.class))).thenReturn(Optional.empty());
+        when(cycleRepository.save(any(RosterCycle.class))).thenAnswer(invocation -> {
+            RosterCycle c = invocation.getArgument(0);
+            c.setId(200L);
+            return c;
+        });
+        when(assignmentRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RosterCycleResponse response = rosterService.generateWeeklyRoster(startDate);
+        long m4Nights = response.assignments().stream()
+                .filter(a -> a.employeeId().equals(104L) && a.shiftType() == ShiftType.NIGHT)
+                .count();
+        assertTrue(m4Nights >= 1,
+                "Cumulative Night-starved male employee (1 historical Night vs 6) must receive at least 1 Night shift ahead of over-assigned peers; got " + m4Nights);
     }
 
     private Shift createShift(Long id, ShiftType type, int capacity) {

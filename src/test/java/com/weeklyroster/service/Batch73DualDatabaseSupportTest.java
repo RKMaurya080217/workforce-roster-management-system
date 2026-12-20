@@ -30,7 +30,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @ActiveProfiles("local")
-@TestPropertySource(properties = {"wrms.dev.credential-mirror.enabled=false"})
+@TestPropertySource(properties = {
+        "wrms.dev.credential-mirror.enabled=false",
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b73.db?busy_timeout=30000&journal_mode=WAL"
+})
 public class Batch73DualDatabaseSupportTest {
 
     @Autowired
@@ -43,7 +46,7 @@ public class Batch73DualDatabaseSupportTest {
     private EmployeeRepository employeeRepository;
 
     @Test
-    @DisplayName("SQLite Local Mode: Verifies SQLite driver, dialect, and data/wrms.db file existence")
+    @DisplayName("SQLite Local Mode: Verifies SQLite driver, dialect, and isolated local SQLite DB file creation")
     void testSqliteLocalStartupAndDatabaseFileCreation() throws Exception {
         assertNotNull(dataSource, "DataSource must be injected");
 
@@ -56,9 +59,9 @@ public class Batch73DualDatabaseSupportTest {
                     "Database product must be SQLite in local profile, but was: " + productName);
         }
 
-        File dbFile = new File("data/wrms.db");
-        assertTrue(dbFile.exists(), "SQLite database file 'data/wrms.db' must exist on disk");
-        assertTrue(dbFile.length() > 0, "SQLite database file must not be empty");
+        File dbFile = new File("target/test-wrms-b73.db");
+        assertTrue(dbFile.exists(), "Isolated local-mode SQLite database file 'target/test-wrms-b73.db' must exist on disk");
+        assertTrue(dbFile.length() > 0, "Isolated SQLite database file must not be empty");
     }
 
     @Test

@@ -183,8 +183,13 @@ class RosterWeeklyOffOptimizationTest {
                 .collect(Collectors.groupingBy(RosterAssignmentResponse::employeeId, Collectors.counting()));
 
         for (Employee emp : sevenEmployees) {
-            assertEquals(1L, empOffCounts.getOrDefault(emp.getId(), 0L),
-                    "Employee " + emp.getEmployeeCode() + " should receive exactly 1 weekly OFF in cycle");
+            boolean worksSundayNight = response.assignments().stream()
+                    .anyMatch(a -> a.employeeId().equals(emp.getId())
+                            && a.rosterDate().equals(sunday)
+                            && a.shiftType() == ShiftType.NIGHT);
+            long expected = worksSundayNight ? 0L : 1L;
+            assertEquals(expected, empOffCounts.getOrDefault(emp.getId(), 0L),
+                    "Employee " + emp.getEmployeeCode() + " should receive " + expected + " weekly OFF in cycle (0 if Sunday Night)");
         }
     }
 

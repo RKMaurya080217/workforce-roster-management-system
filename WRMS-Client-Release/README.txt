@@ -1,9 +1,9 @@
 ===============================================================================
-       WEEKLY ROSTER MANAGEMENT SYSTEM (WRMS) - CLIENT RUNNABLE RELEASE v1.0.2
+       WEEKLY ROSTER MANAGEMENT SYSTEM (WRMS) - CLIENT RUNNABLE RELEASE v1.1.4
 ===============================================================================
 
-RELEASE VERSION: 1.0.2 (BATCH 102 - MANUAL BUILDER & STRICT ASSIGNMENT RELEASE)
-RELEASE DATE: 23-OCT-2026
+RELEASE VERSION: 1.1.4 (EMPLOYEE REPORTS, EXPORT/ROSTER PREVIEW, LEAVE IMPACT & NOTIFICATIONS)
+RELEASE DATE: 06-DEC-2026
 DATABASE MODE: SQLite (Embedded, Local Zero-Configuration, File: data/wrms.db)
 JAVA REQUIREMENTS: Java 17 or higher (Adoptium Temurin / OpenJDK / Oracle JDK)
 

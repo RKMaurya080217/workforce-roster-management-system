@@ -46,7 +46,6 @@ public class Batch56DatabaseConsolidationRunner implements ApplicationRunner {
             "employee_activity_logs",
             "employee_preferences",
             "employee_skills",
-            "holidays",
             "profile_change_requests",
             "roster_change_requests",
             "roster_overrides",
@@ -229,8 +228,12 @@ public class Batch56DatabaseConsolidationRunner implements ApplicationRunner {
     }
 
     private void retireObsoleteTables() {
-        log.info("  [SAFELY RETIRING 11 OBSOLETE TABLES]");
+        log.info("  [SAFELY RETIRING OBSOLETE TABLES]");
         for (String table : OBSOLETE_TABLES) {
+            if (CORE_TABLES.contains(table.toLowerCase()) || "holidays".equalsIgnoreCase(table)) {
+                log.warn("  [SAFETY CHECK] Refusing to drop protected table '{}'.", table);
+                continue;
+            }
             if (!tableExists(table)) {
                 log.info("  Table '{}' already retired.", table);
                 continue;

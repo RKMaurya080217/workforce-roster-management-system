@@ -1,0 +1,173 @@
+name: WRMS Linux CI & Docker OCR Acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/historical-roster-import
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wrms-docker-ocr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-maven-and-docker-ocr-acceptance:
+    name: Maven Regression, Docker Build & Real Linux OCR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      - name: Record runner environment resources
+        run: |
+          free -m
+          df -h /
+          nproc
+          MEM_LINE="$(free -m | awk '/^Mem:/ {print "total=" $2 "MB avail=" $7 "MB"}')"
+          DISK_LINE="$(df -h / | awk 'NR==2 {print "size=" $2 " avail=" $4}')"
+          echo "::notice title=Runner Resources::CPU=$(nproc) $MEM_LINE Disk=($DISK_LINE)"
+
+      - name: Verify absence of developer local DB and clean workspace DB artifacts
+        run: |
+          test ! -e data/wrms.db
+          rm -f target/test-wrms*.db*
+
+      - name: Run focused Historical Import & Portability Maven suites (isolated test DB)
+        run: |
+          set -o pipefail
+          mvn -B test -Dtest="com.weeklyroster.rosterimport.*Test,RailwayEnvironmentPostProcessorTest,RailwayProductionStartupTest" | tee /tmp/mvn-focused.log
+          FOCUSED_LINE="$(grep -A 2 '^\[INFO\] Results:' /tmp/mvn-focused.log | grep 'Tests run:' | tail -n 1 || true)"
+          echo "::notice title=Focused Import & Portability Suites::${FOCUSED_LINE}"
+
+      - name: Run full Maven regression suite (Run 1 - clean isolated DBs)
+        id: maven_test_1
+        run: |
+          set -o pipefail
+          test ! -e data/wrms.db
+          rm -f target/test-wrms*.db*
+          mvn -B test | tee /tmp/mvn-test.log
+
+      - name: Run full Maven regression reproducibility check (Run 2 - clean DB reset)
+        id: maven_test_2
+        run: |
+          set -o pipefail
+          test ! -e data/wrms.db
+          rm -f target/test-wrms*.db*
+          mvn -B test | tee /tmp/mvn-test-2.log
+
+      - name: Report Maven regression summary and failures
+        if: always()
+        run: |
+          SUMMARY_1="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-test.log | tail -n 1 || true)"
+          SUMMARY_2="$(grep -E '^\[INFO\] Tests run:|^\[ERROR\] Tests run:' /tmp/mvn-test-2.log | tail -n 1 || true)"
+          echo "::notice title=Maven Run 1 Summary::${SUMMARY_1:-No summary line captured}"
+          echo "::notice title=Maven Run 2 Summary::${SUMMARY_2:-Not executed or failed before completion}"
+          for rpt in target/surefire-reports/*.txt; do
+            [ -f "$rpt" ] || continue
+            if grep -qE 'FAILURE!|ERROR!' "$rpt"; then
+              CAUSE_LINE="$(grep -m 1 -E 'Exception|Assertion|Error:|Caused by:' "$rpt" | tr '\n' ' ' | cut -c1-350)"
+              HEAD_LINE="$(grep -E 'Tests run:' "$rpt" | head -n 1 | tr '\n' ' ')"
+              echo "::error title=Surefire Failure ($(basename "$rpt"))::${HEAD_LINE} | ${CAUSE_LINE}"
+            fi
+          done
+
+      - name: Build WRMS Docker image locally (no registry push)
+        run: |
+          set -euo pipefail
+          CTX_SIZE="$(du -sh --exclude=.git --exclude=target --exclude=data --exclude=backups --exclude=release --exclude=WRMS-Client-Release . | awk '{print $1}')"
+          BUILD_START=$(date +%s)
+          docker build -t wrms:ci-ocr .
+          BUILD_END=$(date +%s)
+          IMG_BYTES="$(docker image inspect wrms:ci-ocr --format '{{.Size}}')"
+          IMG_MB=$((IMG_BYTES / 1024 / 1024))
+          echo "IMAGE_SIZE_BYTES=${IMG_BYTES}"
+          echo "::notice title=Docker Build::status=SUCCESS size=${IMG_MB}MB (${IMG_BYTES}B) buildSec=$((BUILD_END - BUILD_START)) srcCtx=${CTX_SIZE}"
+
+      - name: Verify Java 17, Tesseract OCR, eng.traineddata & image hygiene
+        run: |
+          set -euo pipefail
+          JAVA_VER="$(docker run --rm --entrypoint java wrms:ci-ocr -version 2>&1 | head -n 2 | tr '\n' ' ')"
+          TESS_VER="$(docker run --rm --entrypoint tesseract wrms:ci-ocr --version 2>&1 | head -n 2 | tr '\n' ' ')"
+          LANGS="$(docker run --rm --entrypoint sh wrms:ci-ocr -c "tesseract --list-langs 2>&1" | tr '\n' ',')"
+          TRAINED_DATA="$(docker run --rm --entrypoint sh wrms:ci-ocr -c "find /usr/share/tesseract-ocr -name 'eng.traineddata' -exec ls -lh {} +")"
+          docker run --rm --entrypoint sh wrms:ci-ocr -c "ls -la /app && test ! -e /app/data/wrms.db"
+          echo "::notice title=Container Toolchain::Java=[${JAVA_VER}] Tesseract=[${TESS_VER}] Langs=[${LANGS}] TrainedData=[${TRAINED_DATA}]"
+
+      - name: Run container runtime, authenticated OCR acceptance & resource checks
+        run: |
+          set -euo pipefail
+          mvn -B test-compile dependency:build-classpath -Dmdep.outputFile=/tmp/wrms-cp.txt -DincludeScope=test -q
+          mkdir -p /tmp/wrms-ci-classes
+          javac -cp "$(cat /tmp/wrms-cp.txt)" -d /tmp/wrms-ci-classes .github/scripts/ContainerOcrAcceptanceRunner.java
+
+          CI_PASS="CiAdmin#Ocr2026!"
+          CI_JWT="ci-ephemeral-jwt-secret-key-for-docker-ocr-test-only-1234567890"
+
+          docker run -d --name wrms-ci --memory=1g -p 127.0.0.1:8080:8080 \
+            -e SPRING_DATASOURCE_URL="jdbc:sqlite:/tmp/wrms-ci.db?busy_timeout=30000&journal_mode=WAL" \
+            -e JWT_SECRET="$CI_JWT" \
+            -e ADMIN_USERNAME=ciadmin \
+            -e ADMIN_PASSWORD="$CI_PASS" \
+            -e ROSTER_AUTO_EMAIL_ENABLED=false \
+            wrms:ci-ocr
+
+          for i in $(seq 1 45); do
+            if curl -sf http://127.0.0.1:8080/api/public/health >/dev/null; then
+              echo "CONTAINER_READY_SECONDS=$((i * 2))"
+              break
+            fi
+            sleep 2
+            if [ "$i" -eq 45 ]; then
+              echo "Container failed to become ready within 90s"
+              docker logs wrms-ci
+              exit 1
+            fi
+          done
+
+          set +e
+          WRMS_CI_ADMIN_USER=ciadmin WRMS_CI_ADMIN_PASS="$CI_PASS" \
+            java -cp "/tmp/wrms-ci-classes:$(cat /tmp/wrms-cp.txt)" ContainerOcrAcceptanceRunner http://127.0.0.1:8080 | tee /tmp/ocr-runner.log
+          RUNNER_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$RUNNER_EXIT" -ne 0 ]; then
+            FAIL_MSG="$(grep '^RUNNER_FAILURE=' /tmp/ocr-runner.log | head -n 1 | cut -c1-450 || true)"
+            PASSED_CASES="$(grep -E '^(CASE_|LINUX_OCR_CASE |CONCURRENT_)' /tmp/ocr-runner.log | tr '\n' ' | ' | cut -c1-450 || true)"
+            echo "::error title=Container OCR Runner Failed (exit=$RUNNER_EXIT)::${FAIL_MSG:-No RUNNER_FAILURE captured}"
+            echo "::warning title=Container Completed Before Failure::${PASSED_CASES:-None}"
+            exit "$RUNNER_EXIT"
+          fi
+
+          LEAKED_TEMP="$(docker exec wrms-ci find /tmp -maxdepth 1 -name 'wrms-ocr*' || true)"
+          test -z "$LEAKED_TEMP"
+          STATS_LINE="$(docker stats --no-stream --format 'mem={{.MemUsage}} memPct={{.MemPerc}} cpu={{.CPUPerc}} pids={{.PIDs}}' wrms-ci)"
+          echo "CONTAINER_STATS=${STATS_LINE}"
+
+          CAPS="$(grep '^CAPABILITIES_JSON=' /tmp/ocr-runner.log | head -n 1 || true)"
+          echo "::notice title=Container Runtime & Stats::${STATS_LINE} ${CAPS}"
+          while IFS= read -r line; do
+            echo "::notice title=Linux OCR Result::${line}"
+          done < <(grep -E '^(CASE_|LINUX_OCR_CASE |CONCURRENT_2_UPLOADS=|PHASE13_CONTAINER_ACCEPTANCE_ALL_PASSED=)' /tmp/ocr-runner.log | head -n 25)
+
+      - name: Cleanup Docker container, image & temporary workspace
+        if: always()
+        run: |
+          docker logs wrms-ci 2>&1 | tail -n 60 || true
+          if [ ! -f /tmp/ocr-runner.log ] || ! grep -q 'PHASE13_CONTAINER_ACCEPTANCE_ALL_PASSED=true' /tmp/ocr-runner.log; then
+            TAIL_LOG="$(docker logs wrms-ci 2>&1 | tail -n 12 | tr '\n' ' ' | cut -c1-400 || true)"
+            echo "::warning title=Container Debug Log::${TAIL_LOG}"
+          fi
+          docker rm -f wrms-ci || true
+          docker rmi -f wrms:ci-ocr || true
+          rm -rf /tmp/wrms-ci-classes /tmp/wrms-cp.txt /tmp/mvn-test.log /tmp/mvn-test-2.log /tmp/ocr-runner.log

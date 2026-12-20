@@ -13,6 +13,7 @@ import com.weeklyroster.entity.LeaveRequest;
 import com.weeklyroster.entity.LeaveStatus;
 import com.weeklyroster.entity.RosterAssignment;
 import com.weeklyroster.entity.RosterCycle;
+import com.weeklyroster.entity.RosterStatus;
 import com.weeklyroster.entity.Shift;
 import com.weeklyroster.entity.ShiftType;
 import com.weeklyroster.repository.EmployeeRepository;
@@ -36,6 +37,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class DashboardService {
+    private static final List<RosterStatus> EMPLOYEE_VISIBLE_STATUSES = List.of(
+            RosterStatus.FINAL, RosterStatus.PUBLISHED, RosterStatus.LOCKED
+    );
+
     private final EmployeeRepository employeeRepository;
     private final RosterAssignmentRepository assignmentRepository;
     private final LeaveRequestRepository leaveRepository;
@@ -99,7 +104,11 @@ public class DashboardService {
     }
 
     public DashboardDayViewResponse dayView(Long cycleId) {
-        RosterCycle cycle = findTargetCycle(cycleId);
+        return dayView(cycleId, true);
+    }
+
+    public DashboardDayViewResponse dayView(Long cycleId, boolean includeUnpublished) {
+        RosterCycle cycle = findTargetCycle(cycleId, includeUnpublished);
         if (cycle == null) {
             return new DashboardDayViewResponse(null, null, null, Collections.emptyList());
         }
@@ -171,7 +180,11 @@ public class DashboardService {
     }
 
     public DashboardEmployeeViewResponse employeeView(Long cycleId) {
-        RosterCycle cycle = findTargetCycle(cycleId);
+        return employeeView(cycleId, true);
+    }
+
+    public DashboardEmployeeViewResponse employeeView(Long cycleId, boolean includeUnpublished) {
+        RosterCycle cycle = findTargetCycle(cycleId, includeUnpublished);
         if (cycle == null) {
             return new DashboardEmployeeViewResponse(null, null, null, Collections.emptyList());
         }
@@ -219,14 +232,21 @@ public class DashboardService {
                     offDays++;
                 } else {
                     ShiftType st = a.getShift() != null ? a.getShift().getShiftType() : ShiftType.OFF;
-                    String timing = a.getShift() != null ? a.getShift().getTimingDisplay() : getShiftTiming(shiftMap, st);
-                    if (st == ShiftType.NIGHT) {
-                        nights++;
+                    if (st == ShiftType.OFF) {
+                        offDays++;
+                        slots.add(new DashboardEmployeeViewResponse.EmployeeDaySlotDto(
+                                d, dayName, "OFF", "Off", true, false, a.isOverridden(), a.getId()
+                        ));
+                    } else {
+                        String timing = a.getShift() != null ? a.resolveTimingDisplay() : getShiftTiming(shiftMap, st);
+                        if (st == ShiftType.NIGHT) {
+                            nights++;
+                        }
+                        workDays++;
+                        slots.add(new DashboardEmployeeViewResponse.EmployeeDaySlotDto(
+                                d, dayName, st.name(), timing, false, false, a.isOverridden(), a.getId()
+                        ));
                     }
-                    workDays++;
-                    slots.add(new DashboardEmployeeViewResponse.EmployeeDaySlotDto(
-                            d, dayName, st.name(), timing, false, false, a.isOverridden(), a.getId()
-                    ));
                 }
             }
 
@@ -247,11 +267,21 @@ public class DashboardService {
         return new DashboardEmployeeViewResponse(cycle.getId(), start, end, employeeSchedules);
     }
 
-    private RosterCycle findTargetCycle(Long cycleId) {
+    private RosterCycle findTargetCycle(Long cycleId, boolean includeUnpublished) {
         if (cycleId != null) {
-            return cycleRepository.findById(cycleId).orElse(null);
+            RosterCycle cycle = cycleRepository.findById(cycleId).orElse(null);
+            if (cycle != null && !includeUnpublished) {
+                RosterStatus status = cycle.getStatus();
+                if (status == null || !EMPLOYEE_VISIBLE_STATUSES.contains(status)) {
+                    throw new org.springframework.security.access.AccessDeniedException("Access denied: Roster cycle is not yet published.");
+                }
+            }
+            return cycle;
         }
-        return cycleRepository.findTopByOrderByStartDateDesc().orElse(null);
+        if (includeUnpublished) {
+            return cycleRepository.findTopByOrderByStartDateDesc().orElse(null);
+        }
+        return cycleRepository.findTopByStatusInOrderByStartDateDesc(EMPLOYEE_VISIBLE_STATUSES).orElse(null);
     }
 
     private DashboardDayViewResponse.StaffItemDto toStaffItem(RosterAssignment a) {
@@ -357,7 +387,7 @@ public class DashboardService {
                 cycle.getEndDate(),
                 cycle.getGeneratedAt(),
                 cycle.getGenerationMode(),
-                "SENT",
+                cycle.getStatus() != null ? cycle.getStatus().name() : "GENERATED",
                 assignments.stream().map(this::toAssignmentResponse).toList()
         );
     }

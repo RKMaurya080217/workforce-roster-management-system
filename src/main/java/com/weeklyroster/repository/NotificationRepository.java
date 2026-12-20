@@ -13,17 +13,25 @@ import java.util.List;
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
     List<Notification> findByRecipientUsernameOrderByCreatedAtDesc(String recipientUsername);
+    List<Notification> findByRecipientUsernameIgnoreCaseOrderByCreatedAtDesc(String recipientUsername);
 
     List<Notification> findByRecipientUsernameAndReadStatusOrderByCreatedAtDesc(String recipientUsername, boolean readStatus);
+    List<Notification> findByRecipientUsernameIgnoreCaseAndReadStatusOrderByCreatedAtDesc(String recipientUsername, boolean readStatus);
 
     List<Notification> findByRecipientUsernameAndTypeInOrderByCreatedAtDesc(String recipientUsername, Collection<NotificationType> types);
+    List<Notification> findByRecipientUsernameIgnoreCaseAndTypeInOrderByCreatedAtDesc(String recipientUsername, Collection<NotificationType> types);
 
     long countByRecipientUsernameAndReadStatusFalse(String recipientUsername);
+    long countByRecipientUsernameIgnoreCaseAndReadStatusFalse(String recipientUsername);
+
+    long countByReadStatusFalse();
 
     boolean existsByRecipientUsernameAndTypeAndLinkIdAndCreatedAtAfter(
             String recipientUsername, NotificationType type, Long linkId, LocalDateTime after);
+    boolean existsByRecipientUsernameIgnoreCaseAndTypeAndLinkIdAndCreatedAtAfter(
+            String recipientUsername, NotificationType type, Long linkId, LocalDateTime after);
 
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
-    @org.springframework.data.jpa.repository.Query("UPDATE Notification n SET n.readStatus = true WHERE n.recipientUsername = :username AND n.readStatus = false")
+    @org.springframework.data.jpa.repository.Query("UPDATE Notification n SET n.readStatus = true WHERE LOWER(n.recipientUsername) = LOWER(:username) AND n.readStatus = false")
     int markAllAsReadForUser(@org.springframework.data.repository.query.Param("username") String username);
 }

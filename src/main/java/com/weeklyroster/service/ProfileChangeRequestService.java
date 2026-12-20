@@ -520,10 +520,20 @@ public class ProfileChangeRequestService {
                 }
             }
             case "employeeCode" -> {
-                if (!employee.getEmployeeCode().equalsIgnoreCase(value) && employeeRepository.existsByEmployeeCode(value)) {
-                    throw new BusinessException("Employee code already in use by another employee: " + value);
+                String normalizedCode = value.trim().toUpperCase();
+                if (!employee.getEmployeeCode().equalsIgnoreCase(normalizedCode) && employeeRepository.existsByEmployeeCode(normalizedCode)) {
+                    throw new BusinessException("Employee code already in use by another employee: " + normalizedCode);
                 }
-                employee.setEmployeeCode(value);
+                employee.setEmployeeCode(normalizedCode);
+                if (employee.getUser() != null) {
+                    String newUsername = normalizedCode.toLowerCase();
+                    if (!employee.getUser().getUsername().equalsIgnoreCase(newUsername)
+                            && userRepository.existsByUsernameIgnoreCase(newUsername)) {
+                        throw new BusinessException("Username '" + newUsername + "' is already taken");
+                    }
+                    employee.getUser().setUsername(newUsername);
+                    userRepository.save(employee.getUser());
+                }
             }
             case "contactNumber" -> employee.setContactNumber(value);
             default -> throw new BusinessException("Unsupported field update: " + field);

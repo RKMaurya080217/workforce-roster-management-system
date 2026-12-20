@@ -19,5 +19,6 @@ public interface HolidayRepository extends JpaRepository<Holiday, Long> {
     List<Holiday> findAllByOrderByHolidayDateAsc();
     List<Holiday> findAllByOrderByHolidayDateDesc();
     List<Holiday> findByHolidayDateBetweenOrderByHolidayDateAsc(LocalDate startDate, LocalDate endDate);
+    List<Holiday> findByHolidayDateBetweenAndActiveTrue(LocalDate startDate, LocalDate endDate);
     List<Holiday> findByHolidayDateGreaterThanEqualAndActiveTrueOrderByHolidayDateAsc(LocalDate fromDate);
 }

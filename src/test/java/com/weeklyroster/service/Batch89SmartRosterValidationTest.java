@@ -11,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +34,11 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @SpringBootTest
 @Transactional
-@TestPropertySource(properties = {"wrms.dev.credential-mirror.enabled=false"})
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+        "wrms.dev.credential-mirror.enabled=false",
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b89.db?busy_timeout=30000&journal_mode=WAL"
+})
 public class Batch89SmartRosterValidationTest {
 
     @Autowired
@@ -82,18 +87,20 @@ public class Batch89SmartRosterValidationTest {
         assertTrue(allEmployees.size() >= 4, "Need at least 4 employees for roster generation");
 
         // Ensure sufficient male workforce (at least 4 non-preference males for 7-night coverage at max 2 nights/male)
-        if (allEmployees.stream().filter(e -> e.getGender() == Gender.MALE && e.isActive() && !e.isDevelopmentTeam()).count() < 6) {
+        int extraIdx = 99;
+        while (allEmployees.stream().filter(e -> e.getGender() == Gender.MALE && e.isActive() && !e.isDevelopmentTeam()).count() < 6) {
             Employee extraMale = new Employee();
-            extraMale.setEmployeeCode("EMP099");
-            extraMale.setFirstName("Extra");
+            extraMale.setEmployeeCode("EMP0" + extraIdx);
+            extraMale.setFirstName("Extra" + extraIdx);
             extraMale.setLastName("Male");
-            extraMale.setEmail("extra.male@test.com");
+            extraMale.setEmail("extra.male" + extraIdx + "@test.com");
             extraMale.setGender(Gender.MALE);
             extraMale.setActive(true);
             extraMale.setDepartment("OPERATIONS");
             extraMale.setDevelopmentTeam(false);
             extraMale.setMaxNightsPerWeek(2);
             employeeRepository.save(extraMale);
+            extraIdx++;
             allEmployees = employeeRepository.findByActiveTrueOrderByIdAsc();
         }
 
@@ -104,20 +111,26 @@ public class Batch89SmartRosterValidationTest {
         Employee sriram = males.get(0);
         Employee jeevan = males.get(1);
 
-        // Configure Morning preference for both
-        EmployeePreference sriramPref = preferenceRepository.findTopByEmployeeIdAndStatusOrderByCreatedAtDesc(sriram.getId(), PreferenceStatus.APPROVED)
-                .orElse(new EmployeePreference());
+        // Configure clean, non-expired Morning preference for both
+        EmployeePreference sriramPref = new EmployeePreference();
         sriramPref.setEmployee(sriram);
         sriramPref.setPreferredShiftTypes("MORNING");
         sriramPref.setAvoidShiftTypes(null);
+        sriramPref.setPreferredOffDays(null);
+        sriramPref.setPreferredWorkingDays(null);
+        sriramPref.setEffectiveFrom(null);
+        sriramPref.setEffectiveTo(null);
         sriramPref.setStatus(PreferenceStatus.APPROVED);
         preferenceRepository.save(sriramPref);
 
-        EmployeePreference jeevanPref = preferenceRepository.findTopByEmployeeIdAndStatusOrderByCreatedAtDesc(jeevan.getId(), PreferenceStatus.APPROVED)
-                .orElse(new EmployeePreference());
+        EmployeePreference jeevanPref = new EmployeePreference();
         jeevanPref.setEmployee(jeevan);
         jeevanPref.setPreferredShiftTypes("MORNING");
         jeevanPref.setAvoidShiftTypes(null);
+        jeevanPref.setPreferredOffDays(null);
+        jeevanPref.setPreferredWorkingDays(null);
+        jeevanPref.setEffectiveFrom(null);
+        jeevanPref.setEffectiveTo(null);
         jeevanPref.setStatus(PreferenceStatus.APPROVED);
         preferenceRepository.save(jeevanPref);
 
@@ -259,20 +272,21 @@ public class Batch89SmartRosterValidationTest {
 
         for (List<RosterAssignment> empList : empMap.values()) {
             empList.sort(Comparator.comparing(RosterAssignment::getRosterDate));
-            List<ShiftType> workingShifts = empList.stream()
-                    .filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF)
-                    .map(a -> a.getShift().getShiftType())
-                    .toList();
-
-            // Check for fragmented alternation (e.g. A -> B -> A)
+            // Check for fragmented alternation within contiguous working blocks (e.g. A -> B -> A)
             Set<ShiftType> retiredShifts = new HashSet<>();
             ShiftType current = null;
-            for (ShiftType st : workingShifts) {
+            for (RosterAssignment a : empList) {
+                if (a.isWeeklyOff() || a.isOnLeave() || a.getShift() == null || a.getShift().getShiftType() == ShiftType.OFF) {
+                    retiredShifts.clear();
+                    current = null;
+                    continue;
+                }
+                ShiftType st = a.getShift().getShiftType();
                 if (current != null && current != st) {
                     retiredShifts.add(current);
                 }
                 assertFalse(retiredShifts.contains(st),
-                        "Employee shift pattern " + workingShifts + " has fragmented recurrence of shift " + st);
+                        "Employee shift pattern has fragmented recurrence of shift " + st);
                 current = st;
             }
         }
@@ -294,7 +308,10 @@ public class Batch89SmartRosterValidationTest {
         }
         for (List<RosterAssignment> list : empMap.values()) {
             long offCount = list.stream().filter(RosterAssignment::isWeeklyOff).count();
-            assertEquals(1, offCount, "Every employee must have exactly 1 Weekly Off");
+            boolean worksSundayNight = list.stream().anyMatch(a -> a.getRosterDate().equals(nextMonday.plusDays(6))
+                    && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            long expected = worksSundayNight ? 0 : 1;
+            assertEquals(expected, offCount, "Every employee must have exactly " + expected + " Weekly Off");
         }
 
         // 2. Female statutory protection: Females only work MORNING or GENERAL

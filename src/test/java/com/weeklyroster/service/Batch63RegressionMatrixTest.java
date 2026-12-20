@@ -210,13 +210,17 @@ class Batch63RegressionMatrixTest {
         rosterService.generateWeeklyRoster(start, GenerationMode.MANUAL);
 
         var assignments = assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(start, end);
-        List<Employee> activeEmployees = employeeRepository.findAll().stream().filter(Employee::isActive).toList();
+        List<Employee> activeEmployees = employeeRepository.findAll().stream().filter(Employee::isActive).filter(e -> e.isEligibleForDate(start)).toList();
 
         for (Employee e : activeEmployees) {
             long offCount = assignments.stream()
                     .filter(a -> a.getEmployee().getId().equals(e.getId()) && a.isWeeklyOff())
                     .count();
-            assertEquals(1, offCount, "Employee " + e.getEmployeeCode() + " must have exactly 1 weekly off in the cycle");
+            boolean worksSundayNight = assignments.stream().anyMatch(a -> a.getEmployee().getId().equals(e.getId())
+                    && a.getRosterDate().equals(end) && !a.isWeeklyOff() && !a.isOnLeave()
+                    && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+            long expectedOff = worksSundayNight ? 0 : 1;
+            assertEquals(expectedOff, offCount, "Employee " + e.getEmployeeCode() + " must have exactly " + expectedOff + " weekly off in the cycle");
         }
     }
 
@@ -249,7 +253,7 @@ class Batch63RegressionMatrixTest {
         assertEquals(first.id(), second.id(), "Generating existing cycle should return the same cycle ID");
 
         var assignments = assignmentRepository.findByRosterDateBetweenOrderByRosterDateAsc(start, end);
-        long activeCount = employeeRepository.countByActiveTrue();
+        long activeCount = employeeRepository.findAll().stream().filter(Employee::isActive).filter(e -> e.isEligibleForDate(start)).count();
         assertEquals(activeCount * 7, assignments.size(), "No duplicate assignment rows should exist");
     }
 

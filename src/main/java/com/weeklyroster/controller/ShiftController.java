@@ -8,6 +8,7 @@ import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,5 +43,11 @@ public class ShiftController {
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<List<ShiftResponse>> updateBulk(@RequestBody Map<String, Integer> capacities) {
         return ResponseEntity.ok(shiftService.updateBulkCapacities(capacities));
+    }
+
+    @PostMapping("/reset-defaults")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    public ResponseEntity<List<ShiftResponse>> resetDefaults() {
+        return ResponseEntity.ok(shiftService.resetDefaultTimings());
     }
 }

@@ -27,11 +27,42 @@ public class ApiKeyService {
 
     private final ApiClientRepository apiClientRepository;
     private final String defaultApiKey;
+    private final boolean externalApiEnabled;
 
     public ApiKeyService(ApiClientRepository apiClientRepository,
-                         @Value("${wrms.external-api.default-key:wrms_live_dev_test_secret_key_change_in_prod}") String defaultApiKey) {
+                         @Value("${wrms.external-api.default-key:}") String defaultApiKey,
+                         @Value("${wrms.external-api.enabled:true}") boolean externalApiEnabled) {
         this.apiClientRepository = apiClientRepository;
         this.defaultApiKey = defaultApiKey;
+        this.externalApiEnabled = externalApiEnabled;
+    }
+
+    public boolean isExternalApiEnabled() {
+        return externalApiEnabled;
+    }
+
+    public Optional<ApiClient> findActiveClientReadOnly(String rawApiKey) {
+        if (rawApiKey == null || rawApiKey.isBlank()) {
+            return Optional.empty();
+        }
+        String trimmed = rawApiKey.trim();
+        String hash = hashKey(trimmed);
+
+        if (defaultApiKey != null && !defaultApiKey.isBlank()) {
+            if (trimmed.equals(defaultApiKey.trim()) || hash.equalsIgnoreCase(hashKey(defaultApiKey.trim()))) {
+                ApiClient defaultClient = new ApiClient(
+                        "Default Integration Client",
+                        hash,
+                        "ROSTER_READ,EMPLOYEE_READ,SHIFT_READ,LEAVE_READ",
+                        120
+                );
+                defaultClient.setId(0L);
+                return Optional.of(defaultClient);
+            }
+        }
+
+        return apiClientRepository.findByApiKeyHash(hash)
+                .filter(ApiClient::isActive);
     }
 
     public Optional<ApiClient> validateApiKey(String rawApiKey) {

@@ -4,6 +4,7 @@ import com.weeklyroster.dto.response.*;
 import com.weeklyroster.entity.*;
 import com.weeklyroster.exception.ResourceNotFoundException;
 import com.weeklyroster.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ public class RosterAnalyticsService {
     private final ShiftHandoverRepository handoverRepository;
     private final EmployeePreferenceRepository preferenceRepository;
     private final WorkloadAnalyticsService workloadAnalyticsService;
+    private final HolidayRepository holidayRepository;
 
     public RosterAnalyticsService(RosterCycleRepository cycleRepository,
                                   RosterAssignmentRepository assignmentRepository,
@@ -32,6 +34,19 @@ public class RosterAnalyticsService {
                                   ShiftHandoverRepository handoverRepository,
                                   EmployeePreferenceRepository preferenceRepository,
                                   WorkloadAnalyticsService workloadAnalyticsService) {
+        this(cycleRepository, assignmentRepository, employeeRepository, leaveRequestRepository,
+                handoverRepository, preferenceRepository, workloadAnalyticsService, null);
+    }
+
+    @Autowired
+    public RosterAnalyticsService(RosterCycleRepository cycleRepository,
+                                  RosterAssignmentRepository assignmentRepository,
+                                  EmployeeRepository employeeRepository,
+                                  LeaveRequestRepository leaveRequestRepository,
+                                  ShiftHandoverRepository handoverRepository,
+                                  EmployeePreferenceRepository preferenceRepository,
+                                  WorkloadAnalyticsService workloadAnalyticsService,
+                                  @Autowired(required = false) HolidayRepository holidayRepository) {
         this.cycleRepository = cycleRepository;
         this.assignmentRepository = assignmentRepository;
         this.employeeRepository = employeeRepository;
@@ -39,6 +54,7 @@ public class RosterAnalyticsService {
         this.handoverRepository = handoverRepository;
         this.preferenceRepository = preferenceRepository;
         this.workloadAnalyticsService = workloadAnalyticsService;
+        this.holidayRepository = holidayRepository;
     }
 
     public RosterAnalyticsResponse getAnalytics(LocalDate startDate, LocalDate endDate, Long cycleId) {
@@ -109,14 +125,19 @@ public class RosterAnalyticsService {
                 if (a.isOnLeave()) leave++;
                 else if (a.isWeeklyOff()) off++;
                 else if (a.getShift() != null) {
-                    filledSlots++;
                     ShiftType st = a.getShift().getShiftType();
-                    shiftCounts.put(st, shiftCounts.get(st) + 1);
-                    switch (st) {
-                        case MORNING -> m++;
-                        case GENERAL -> g++;
-                        case EVENING -> e++;
-                        case NIGHT -> n++;
+                    if (st == ShiftType.OFF) {
+                        off++;
+                    } else {
+                        filledSlots++;
+                        shiftCounts.put(st, shiftCounts.get(st) + 1);
+                        switch (st) {
+                            case MORNING -> m++;
+                            case GENERAL -> g++;
+                            case EVENING -> e++;
+                            case NIGHT -> n++;
+                            case OFF -> {}
+                        }
                     }
                 }
                 if (a.isOverridden()) {
@@ -150,6 +171,10 @@ public class RosterAnalyticsService {
         List<EmployeePreference> pendingPrefs = preferenceRepository.findByStatusOrderByCreatedAtDesc(PreferenceStatus.PENDING);
         int pendingPreferencesCount = pendingPrefs.size();
 
+        int activeHolidaysInPeriod = (holidayRepository != null)
+                ? holidayRepository.findByHolidayDateBetweenAndActiveTrue(startDate, endDate).size()
+                : 0;
+
         RosterAnalyticsSummary summary = new RosterAnalyticsSummary(
                 totalEmpCount,
                 activeEmpCount,
@@ -167,7 +192,7 @@ public class RosterAnalyticsService {
                 totalHandovers,
                 pendingHandovers,
                 pendingPreferencesCount,
-                0
+                activeHolidaysInPeriod
         );
 
         WorkloadReportResponse workloadReport = workloadAnalyticsService.calculateWorkload(startDate, endDate, null);

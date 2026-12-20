@@ -16,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -66,7 +68,7 @@ public class NotificationService {
         // If an identical notification was sent to the same user in the last 15 minutes, suppress duplicate
         if (linkId != null && type != null) {
             LocalDateTime cutoff = LocalDateTime.now().minusMinutes(15);
-            if (notificationRepository.existsByRecipientUsernameAndTypeAndLinkIdAndCreatedAtAfter(
+            if (notificationRepository.existsByRecipientUsernameIgnoreCaseAndTypeAndLinkIdAndCreatedAtAfter(
                     recipientUsername, type, linkId, cutoff)) {
                 log.info("Duplicate notification suppressed for user {} (event: {}, linkId: {})", recipientUsername, type, linkId);
                 return null;
@@ -86,10 +88,8 @@ public class NotificationService {
 
         try {
             Notification saved = notificationRepository.save(notification);
-            if (sseEmitterService != null && recipientUsername != null) {
-                try {
-                    sseEmitterService.sendToUser(recipientUsername, "NOTIFICATION_RECEIVED", toResponse(saved));
-                } catch (Exception ignored) {}
+            if (recipientUsername != null) {
+                dispatchSseAfterCommit(recipientUsername, toResponse(saved));
             }
             if (activityLogService != null && recipientUsername != null) {
                 if (type == NotificationType.ROSTER_PUBLISHED) {
@@ -148,8 +148,11 @@ public class NotificationService {
             }
         }
         if (!notifications.isEmpty()) {
-            notificationRepository.saveAll(notifications);
-            log.info("Dispatched {} notifications to active employees for event: {}", notifications.size(), type);
+            List<Notification> savedList = notificationRepository.saveAll(notifications);
+            for (Notification saved : savedList) {
+                dispatchSseAfterCommit(saved.getRecipientUsername(), toResponse(saved));
+            }
+            log.info("Dispatched {} notifications to active employees for event: {}", savedList.size(), type);
         }
     }
 
@@ -164,7 +167,7 @@ public class NotificationService {
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(15);
 
         for (User admin : admins) {
-            if (linkId != null && type != null && notificationRepository.existsByRecipientUsernameAndTypeAndLinkIdAndCreatedAtAfter(admin.getUsername(), type, linkId, cutoff)) {
+            if (linkId != null && type != null && notificationRepository.existsByRecipientUsernameIgnoreCaseAndTypeAndLinkIdAndCreatedAtAfter(admin.getUsername(), type, linkId, cutoff)) {
                 continue;
             }
 
@@ -181,8 +184,47 @@ public class NotificationService {
             notifications.add(n);
         }
         if (!notifications.isEmpty()) {
-            notificationRepository.saveAll(notifications);
-            log.info("Dispatched {} notifications to admins for event: {}", notifications.size(), type);
+            List<Notification> savedList = notificationRepository.saveAll(notifications);
+            for (Notification saved : savedList) {
+                dispatchSseAfterCommit(saved.getRecipientUsername(), toResponse(saved));
+            }
+            log.info("Dispatched {} notifications to admins for event: {}", savedList.size(), type);
+        }
+    }
+
+    private static class SseAfterCommitSynchronization implements TransactionSynchronization {
+        private final SseEmitterService sseEmitterService;
+        private final String recipientUsername;
+        private final NotificationResponse payload;
+
+        public SseAfterCommitSynchronization(SseEmitterService sseEmitterService, String recipientUsername, NotificationResponse payload) {
+            this.sseEmitterService = sseEmitterService;
+            this.recipientUsername = recipientUsername;
+            this.payload = payload;
+        }
+
+        @Override
+        public void afterCommit() {
+            try {
+                if (sseEmitterService != null && recipientUsername != null) {
+                    sseEmitterService.sendToUser(recipientUsername, "NOTIFICATION_RECEIVED", payload);
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void dispatchSseAfterCommit(String recipientUsername, NotificationResponse payload) {
+        if (sseEmitterService == null || recipientUsername == null || recipientUsername.isBlank()) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new SseAfterCommitSynchronization(sseEmitterService, recipientUsername, payload));
+        } else {
+            try {
+                sseEmitterService.sendToUser(recipientUsername, "NOTIFICATION_RECEIVED", payload);
+            } catch (Exception ignored) {}
         }
     }
 
@@ -221,22 +263,22 @@ public class NotificationService {
 
         List<Notification> list;
         switch (normFilter) {
-            case "UNREAD" -> list = notificationRepository.findByRecipientUsernameAndReadStatusOrderByCreatedAtDesc(username, false);
-            case "READ" -> list = notificationRepository.findByRecipientUsernameAndReadStatusOrderByCreatedAtDesc(username, true);
-            case "ROSTER" -> list = notificationRepository.findByRecipientUsernameAndTypeInOrderByCreatedAtDesc(
+            case "UNREAD" -> list = notificationRepository.findByRecipientUsernameIgnoreCaseAndReadStatusOrderByCreatedAtDesc(username, false);
+            case "READ" -> list = notificationRepository.findByRecipientUsernameIgnoreCaseAndReadStatusOrderByCreatedAtDesc(username, true);
+            case "ROSTER" -> list = notificationRepository.findByRecipientUsernameIgnoreCaseAndTypeInOrderByCreatedAtDesc(
                     username, List.of(NotificationType.ROSTER_PUBLISHED, NotificationType.SHIFT_CHANGED,
                             NotificationType.OVERRIDE_APPLIED, NotificationType.SWAP_EXECUTED,
                             NotificationType.ROSTER_LOCKED, NotificationType.ROSTER_UNLOCKED,
                             NotificationType.ROSTER_VALIDATION_ALERT));
-            case "LEAVE" -> list = notificationRepository.findByRecipientUsernameAndTypeInOrderByCreatedAtDesc(
+            case "LEAVE" -> list = notificationRepository.findByRecipientUsernameIgnoreCaseAndTypeInOrderByCreatedAtDesc(
                     username, List.of(NotificationType.LEAVE_DECISION));
-            case "PROFILE" -> list = notificationRepository.findByRecipientUsernameAndTypeInOrderByCreatedAtDesc(
+            case "PROFILE" -> list = notificationRepository.findByRecipientUsernameIgnoreCaseAndTypeInOrderByCreatedAtDesc(
                     username, List.of(NotificationType.PROFILE_CHANGE_REQUESTED, NotificationType.PROFILE_CHANGE_DECISION,
                             NotificationType.PREFERENCE_SUBMITTED, NotificationType.PREFERENCE_DECISION));
-            case "SYSTEM" -> list = notificationRepository.findByRecipientUsernameAndTypeInOrderByCreatedAtDesc(
+            case "SYSTEM" -> list = notificationRepository.findByRecipientUsernameIgnoreCaseAndTypeInOrderByCreatedAtDesc(
                     username, List.of(NotificationType.ADMIN_ALERT, NotificationType.SYSTEM_ANNOUNCEMENT,
                             NotificationType.HANDOVER_CREATED, NotificationType.HANDOVER_ASSIGNED));
-            default -> list = notificationRepository.findByRecipientUsernameOrderByCreatedAtDesc(username);
+            default -> list = notificationRepository.findByRecipientUsernameIgnoreCaseOrderByCreatedAtDesc(username);
         }
 
         return list.stream()
@@ -247,22 +289,23 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public long getUnreadCount(String username) {
-        return notificationRepository.countByRecipientUsernameAndReadStatusFalse(username);
+        return notificationRepository.countByRecipientUsernameIgnoreCaseAndReadStatusFalse(username);
     }
 
     @Transactional
     public NotificationResponse markAsRead(Long id, String username) {
         Notification notification = notificationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Notification not found with id: " + id));
-        if (notification.getRecipientUsername().equalsIgnoreCase(username)) {
-            notification.setReadStatus(true);
-            notification = notificationRepository.save(notification);
+        if (username == null || !notification.getRecipientUsername().equalsIgnoreCase(username)) {
+            throw new org.springframework.security.access.AccessDeniedException("You are not authorized to access this notification");
+        }
+        notification.setReadStatus(true);
+        notification = notificationRepository.save(notification);
 
-            if (activityLogService != null) {
-                activityLogService.logUserActivity(username, ActivityCategory.NOTIFICATION,
-                        "NOTIFICATION_VIEWED", ActivityStatus.SUCCESS,
-                        "Notification viewed: " + notification.getTitle());
-            }
+        if (activityLogService != null) {
+            activityLogService.logUserActivity(username, ActivityCategory.NOTIFICATION,
+                    "NOTIFICATION_VIEWED", ActivityStatus.SUCCESS,
+                    "Notification viewed: " + notification.getTitle());
         }
         return toResponse(notification);
     }

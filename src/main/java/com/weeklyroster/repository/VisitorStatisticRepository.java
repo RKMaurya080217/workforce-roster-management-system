@@ -1,16 +1,18 @@
 package com.weeklyroster.repository;
 
-import com.weeklyroster.entity.VisitorStatistic;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
-
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.util.Optional;
+import com.weeklyroster.entity.VisitorStatistic;
 
 @Repository
 public interface VisitorStatisticRepository extends JpaRepository<VisitorStatistic, Long> {
@@ -24,5 +26,9 @@ public interface VisitorStatisticRepository extends JpaRepository<VisitorStatist
     Optional<Long> findTotalVisitsById(@Param("id") Long id);
 
     @Query("SELECT v FROM VisitorStatistic v ORDER BY v.id ASC")
-    Optional<VisitorStatistic> findFirstStat();
+    List<VisitorStatistic> findFirstStats(Pageable pageable);
+
+    default Optional<VisitorStatistic> findFirstStat() {
+        return findFirstStats(Pageable.ofSize(1)).stream().findFirst();
+    }
 }

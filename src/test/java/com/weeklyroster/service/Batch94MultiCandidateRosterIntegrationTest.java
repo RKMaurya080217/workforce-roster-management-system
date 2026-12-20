@@ -22,6 +22,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -303,15 +304,22 @@ public class Batch94MultiCandidateRosterIntegrationTest {
             assertEquals("Consecutive", c.weeklyOffLabel(), "5-day mode should show Consecutive weekly off label");
             RosterCycleResponse roster = c.roster();
 
-            Map<Long, Integer> offCountMap = new HashMap<>();
-            for (RosterAssignmentResponse a : roster.assignments()) {
-                if (a.weeklyOff()) {
-                    offCountMap.put(a.employeeId(), offCountMap.getOrDefault(a.employeeId(), 0) + 1);
-                }
-            }
-
-            for (Map.Entry<Long, Integer> entry : offCountMap.entrySet()) {
-                assertEquals(2, entry.getValue(), "In 5-day mode, employee " + entry.getKey() + " must have exactly 2 weekly offs");
+            Map<Long, List<RosterAssignmentResponse>> byEmp = roster.assignments().stream()
+                    .collect(Collectors.groupingBy(RosterAssignmentResponse::employeeId));
+            LocalDate cycleStart = roster.startDate();
+            LocalDate cycleEnd = roster.endDate();
+            for (Map.Entry<Long, List<RosterAssignmentResponse>> entry : byEmp.entrySet()) {
+                List<RosterAssignmentResponse> empAssigns = entry.getValue();
+                long leaveCount = empAssigns.stream().filter(RosterAssignmentResponse::onLeave).count();
+                if (leaveCount > 0) continue;
+                long offs = empAssigns.stream().filter(RosterAssignmentResponse::weeklyOff).count();
+                boolean worksSundayNight = empAssigns.stream().anyMatch(a -> a.rosterDate().equals(cycleEnd)
+                        && !a.weeklyOff() && !a.onLeave() && a.shiftType() == ShiftType.NIGHT);
+                boolean worksSaturdayNight = empAssigns.stream().anyMatch(a -> a.rosterDate().equals(cycleEnd.minusDays(1))
+                        && !a.weeklyOff() && !a.onLeave() && a.shiftType() == ShiftType.NIGHT);
+                boolean monRecovery = empAssigns.stream().anyMatch(a -> a.rosterDate().equals(cycleStart) && a.weeklyOff());
+                long expected = worksSundayNight ? (monRecovery ? 1 : 0) : (worksSaturdayNight ? (monRecovery ? 2 : 1) : 2);
+                assertEquals(expected, offs, "In 5-day mode, employee " + entry.getKey() + " must have expected weekly offs (" + expected + ")");
             }
         }
     }

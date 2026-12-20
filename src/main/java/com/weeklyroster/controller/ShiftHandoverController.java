@@ -47,8 +47,14 @@ public class ShiftHandoverController {
 
     @GetMapping("/recent")
     @Operation(summary = "Get recent shift handovers")
-    public ResponseEntity<List<HandoverResponse>> getRecentHandovers() {
-        return ResponseEntity.ok(handoverService.getRecentHandovers());
+    public ResponseEntity<List<HandoverResponse>> getRecentHandovers(Authentication auth) {
+        boolean isAdmin = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (isAdmin) {
+            return ResponseEntity.ok(handoverService.getRecentHandovers());
+        }
+        Employee emp = resolveEmployee(auth);
+        return ResponseEntity.ok(handoverService.getRecentHandoversForEmployee(emp.getId()));
     }
 
     @GetMapping("/{id}")
@@ -59,8 +65,8 @@ public class ShiftHandoverController {
             Employee emp = resolveEmployee(auth);
             boolean isCreator = res.fromEmployeeId() != null && res.fromEmployeeId().equals(emp.getId());
             boolean isReliever = res.toEmployeeId() != null && res.toEmployeeId().equals(emp.getId());
-            boolean isOpen = res.toEmployeeId() == null;
-            if (!isCreator && !isReliever && !isOpen) {
+            boolean isAuthorizedOpen = res.toEmployeeId() == null && handoverService.canEmployeeViewHandoverById(id, emp);
+            if (!isCreator && !isReliever && !isAuthorizedOpen) {
                 throw new com.weeklyroster.exception.BusinessException("Access denied: You are not authorized to view this shift handover.");
             }
         }

@@ -210,6 +210,14 @@ public class Batch88FullFunctionalValidationTest {
     // 2. HOLIDAY -> ROSTER & WEEKLY WORK SUMMARY INTEGRATION
     // =========================================================================
 
+    private LocalDate findHolidayFreeFutureMonday(LocalDate startingFrom) {
+        LocalDate candidate = startingFrom.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        while (!holidayRepository.findByHolidayDateBetweenOrderByHolidayDateAsc(candidate, candidate.plusDays(6)).isEmpty()) {
+            candidate = candidate.plusWeeks(1);
+        }
+        return candidate;
+    }
+
     @Test
     @WithMockUser(username = "admin", authorities = {"ROLE_ADMIN"})
     @DisplayName("Holiday & Roster Integration: Verified precedence in Weekly Summary (Worked vs Holiday vs Leave vs Off vs Absent)")
@@ -225,7 +233,7 @@ public class Batch88FullFunctionalValidationTest {
         emp.setActive(true);
         emp = employeeRepository.save(emp);
 
-        LocalDate nextMonday = LocalDate.now().plusWeeks(2).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate nextMonday = findHolidayFreeFutureMonday(LocalDate.now().plusWeeks(2));
         LocalDate dMon = nextMonday;
         LocalDate dTue = nextMonday.plusDays(1);
         LocalDate dWed = nextMonday.plusDays(2);

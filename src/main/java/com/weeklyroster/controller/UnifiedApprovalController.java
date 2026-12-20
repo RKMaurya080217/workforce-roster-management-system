@@ -53,6 +53,12 @@ public class UnifiedApprovalController {
         return ResponseEntity.ok(unifiedApprovalService.decideProfile(id, false, req));
     }
 
+    @GetMapping("/leave/{id}/impact-preview")
+    @Operation(summary = "Preview staffing impact before deciding a leave request")
+    public ResponseEntity<com.weeklyroster.service.LeaveService.LeaveImpactPreviewResponse> previewLeaveImpact(@PathVariable Long id) {
+        return ResponseEntity.ok(unifiedApprovalService.previewLeaveImpact(id));
+    }
+
     @RequestMapping(value = "/leave/{id}/approve", method = {RequestMethod.POST, RequestMethod.PUT})
     @Operation(summary = "Approve leave request")
     public ResponseEntity<LeaveResponse> approveLeave(

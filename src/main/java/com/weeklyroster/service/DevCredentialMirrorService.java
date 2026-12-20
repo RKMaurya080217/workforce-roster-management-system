@@ -28,8 +28,8 @@ public class DevCredentialMirrorService {
     private static final Logger log = LoggerFactory.getLogger(DevCredentialMirrorService.class);
     private final ReentrantLock lock = new ReentrantLock();
 
-    @Value("${wrms.dev.credential-mirror.enabled:true}")
-    private boolean devCredentialMirrorEnabled = true;
+    @Value("${wrms.dev.credential-mirror.enabled:false}")
+    private boolean devCredentialMirrorEnabled = false;
 
     private static final String CSV_HEADER = "employeeCode,firstName,lastName,email,gender,contactNumber,devPassword";
 

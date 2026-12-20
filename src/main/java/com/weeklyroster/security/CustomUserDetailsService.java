@@ -1,10 +1,12 @@
 package com.weeklyroster.security;
 
 import com.weeklyroster.entity.Employee;
+import com.weeklyroster.entity.Role;
 import com.weeklyroster.entity.User;
 import com.weeklyroster.repository.EmployeeRepository;
 import com.weeklyroster.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -49,24 +51,53 @@ public class CustomUserDetailsService implements UserDetailsService {
 
         // 3. Fallback: Lookup by email address if still not found
         if (userOpt.isEmpty() && employeeRepository != null) {
-            userOpt = employeeRepository.findByEmailIgnoreCase(clean)
-                    .map(this::resolveUser)
-                    .filter(u -> u != null);
+            try {
+                userOpt = employeeRepository.findByEmailIgnoreCase(clean)
+                        .map(this::resolveUser)
+                        .filter(u -> u != null);
+            } catch (IncorrectResultSizeDataAccessException ignored) {
+                userOpt = Optional.empty();
+            }
         }
 
-        return userOpt
-                .map(UserPrincipal::new)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+        User user = userOpt.orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+        boolean employeeActive = resolveEmployeeActiveStatus(user);
+        return new UserPrincipal(user, employeeActive);
     }
 
     private User resolveUser(Employee emp) {
-        if (emp == null || emp.getUser() == null) {
+        if (emp == null) {
             return null;
         }
         User u = emp.getUser();
-        if (u.getId() != null) {
-            return userRepository.findById(u.getId()).orElse(u);
+        if (u != null) {
+            if (u.getId() != null) {
+                return userRepository.findById(u.getId()).orElse(u);
+            }
+            return u;
         }
-        return u;
+        if (emp.getEmployeeCode() != null && !emp.getEmployeeCode().isBlank()) {
+            return userRepository.findByUsernameIgnoreCase(emp.getEmployeeCode().trim()).orElse(null);
+        }
+        return null;
+    }
+
+    private boolean resolveEmployeeActiveStatus(User user) {
+        if (user == null || user.getRole() != Role.ROLE_EMPLOYEE || employeeRepository == null) {
+            return true;
+        }
+        if (user.getId() != null) {
+            Optional<Employee> byUserId = employeeRepository.findByUserId(user.getId());
+            if (byUserId.isPresent()) {
+                return byUserId.get().isActive();
+            }
+        }
+        if (user.getUsername() != null && !user.getUsername().isBlank()) {
+            Optional<Employee> byUsername = employeeRepository.findByUserUsernameIgnoreCase(user.getUsername());
+            if (byUsername.isPresent()) {
+                return byUsername.get().isActive();
+            }
+        }
+        return true;
     }
 }

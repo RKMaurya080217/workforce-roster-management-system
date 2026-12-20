@@ -9,9 +9,15 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 public class UserPrincipal implements UserDetails {
     private final User user;
+    private final boolean employeeActive;
 
     public UserPrincipal(User user) {
+        this(user, true);
+    }
+
+    public UserPrincipal(User user, boolean employeeActive) {
         this.user = user;
+        this.employeeActive = employeeActive;
     }
 
     public User user() {
@@ -39,5 +45,5 @@ public class UserPrincipal implements UserDetails {
     public boolean isCredentialsNonExpired() { return true; }
 
     @Override
-    public boolean isEnabled() { return user.isEnabled(); }
+    public boolean isEnabled() { return user.isEnabled() && employeeActive; }
 }

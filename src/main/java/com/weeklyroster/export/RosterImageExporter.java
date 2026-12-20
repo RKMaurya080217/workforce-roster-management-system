@@ -285,6 +285,8 @@ public class RosterImageExporter {
         int startY = y + 8;
         int chipH = 22;
         int chipSpacing = 4;
+        java.awt.Shape oldClip = g.getClip();
+        g.clipRect(x + 2, y + 2, Math.max(1, w - 4), Math.max(1, h - 4));
 
         for (String name : staffList) {
             g.setColor(bg);
@@ -295,10 +297,11 @@ public class RosterImageExporter {
 
             g.setFont(getSafeFont("Segoe UI", Font.BOLD, 11));
             g.setColor(textCol);
-            g.drawString(name, x + 12, startY + 15);
+            g.drawString(name != null ? name : "", x + 12, startY + 15);
 
             startY += chipH + chipSpacing;
         }
+        g.setClip(oldClip);
     }
 
     private static String getShiftTimingHeader(List<Shift> shifts, ShiftType type) {

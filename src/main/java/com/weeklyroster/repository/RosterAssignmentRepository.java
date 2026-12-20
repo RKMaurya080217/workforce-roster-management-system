@@ -5,6 +5,7 @@ import com.weeklyroster.entity.RosterCycle;
 import com.weeklyroster.entity.ShiftType;
 import java.time.LocalDate;
 import java.util.List;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -22,7 +23,11 @@ public interface RosterAssignmentRepository extends JpaRepository<RosterAssignme
     List<RosterAssignment> findByEmployeeIdOrderByRosterDateAsc(@Param("employeeId") Long employeeId);
 
     @Query("SELECT a FROM RosterAssignment a JOIN FETCH a.shift WHERE a.employee.id = :employeeId ORDER BY a.rosterDate DESC")
-    List<RosterAssignment> findTop30ByEmployeeIdOrderByRosterDateDesc(@Param("employeeId") Long employeeId);
+    List<RosterAssignment> findRecentByEmployeeId(@Param("employeeId") Long employeeId, Pageable pageable);
+
+    default List<RosterAssignment> findTop30ByEmployeeIdOrderByRosterDateDesc(Long employeeId) {
+        return findRecentByEmployeeId(employeeId, Pageable.ofSize(30));
+    }
 
     @Query("SELECT a FROM RosterAssignment a JOIN FETCH a.shift WHERE a.employee.id = :employeeId AND a.rosterDate = :rosterDate")
     List<RosterAssignment> findByEmployeeIdAndRosterDate(@Param("employeeId") Long employeeId, @Param("rosterDate") LocalDate rosterDate);
@@ -84,4 +89,14 @@ public interface RosterAssignmentRepository extends JpaRepository<RosterAssignme
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "DELETE FROM roster_assignments WHERE roster_date BETWEEN :startDate AND :endDate", nativeQuery = true)
     void deleteByDateRangeNative(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT a FROM RosterAssignment a JOIN FETCH a.cycle JOIN FETCH a.employee JOIN FETCH a.shift " +
+           "WHERE a.importBatchId = :importBatchId ORDER BY a.rosterDate ASC, a.employee.id ASC")
+    List<RosterAssignment> findByImportBatchIdOrderByRosterDateAscEmployeeIdAsc(@Param("importBatchId") Long importBatchId);
+
+    long countByImportBatchId(Long importBatchId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "DELETE FROM roster_assignments WHERE import_batch_id = :importBatchId", nativeQuery = true)
+    int deleteByImportBatchIdNative(@Param("importBatchId") Long importBatchId);
 }

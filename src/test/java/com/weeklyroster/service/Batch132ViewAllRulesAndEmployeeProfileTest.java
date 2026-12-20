@@ -45,25 +45,6 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 public class Batch132ViewAllRulesAndEmployeeProfileTest {
 
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:target/test-wrms-b132.db?busy_timeout=30000&journal_mode=WAL");
-            File targetDir = new File("target");
-            if (!targetDir.exists()) {
-                targetDir.mkdirs();
-            }
-            File realDb = new File("data/wrms.db");
-            File testDb = new File("target/test-wrms-b132.db");
-            if (realDb.exists()) {
-                Files.copy(realDb.toPath(), testDb.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                System.out.println("[Batch 132 Test] Isolated test replica created at target/test-wrms-b132.db");
-            }
-        } catch (Exception e) {
-            System.err.println("[Batch 132 Test] DB copy failed: " + e.getMessage());
-        }
-    }
-
     @Autowired
     private EmployeePreferenceController employeePreferenceController;
 

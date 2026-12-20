@@ -2,10 +2,15 @@ package com.weeklyroster.config;
 
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.weeklyroster.entity.Employee;
@@ -20,16 +25,22 @@ import com.weeklyroster.repository.UserRepository;
 @Configuration
 @EnableConfigurationProperties(ShiftCapacityProperties.class)
 public class DataInitializer {
+	private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
+
 	@Bean
 	CommandLineRunner seedData(UserRepository userRepository, EmployeeRepository employeeRepository,
 			ShiftRepository shiftRepository, PasswordEncoder passwordEncoder,
 			ShiftCapacityProperties capacityProperties, CsvEmployeeLoader csvEmployeeLoader,
 			org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
+			Environment environment,
+			@Value("${wrms.sync.auto-seed-on-empty:true}") boolean autoSeedOnEmpty,
+			@Value("${wrms.sync.auto-sync-on-startup:false}") boolean autoSyncOnStartup,
 			@org.springframework.beans.factory.annotation.Autowired(required = false) com.weeklyroster.service.EmployeeMasterSyncService employeeMasterSyncService) {
 		return args -> {
 			fixSqliteAuditActionCheckConstraint(jdbcTemplate);
 			migrateWorkingDaysColumns(jdbcTemplate);
 			migrateRosterAssignmentColumns(jdbcTemplate);
+			migrateHistoricalImportColumns(jdbcTemplate);
 			migrateEmployeeDatesColumns(jdbcTemplate);
 			migrateDateShiftPreferenceColumns(jdbcTemplate);
 			System.out.println(">>> SEED DATA EXECUTING <<<");
@@ -63,81 +74,171 @@ public class DataInitializer {
 				return shiftRepository.save(shift);
 			});
 
+			boolean isProdProfile = environment != null
+					&& environment.acceptsProfiles(Profiles.of("prod", "production"));
+			boolean isTestProfile = environment != null
+					&& environment.acceptsProfiles(Profiles.of("test"));
+
 			List<User> existingAdmins = userRepository.findByRole(Role.ROLE_ADMIN);
-			String adminUsername = System.getenv().getOrDefault("ADMIN_USERNAME", "admin").toLowerCase();
-			String adminPassword = System.getenv().getOrDefault("ADMIN_PASSWORD", "Admin@123");
 			if (existingAdmins.isEmpty()) {
-				User admin = new User();
-				admin.setUsername(adminUsername);
-				admin.setPassword(passwordEncoder.encode(adminPassword));
-				admin.setRole(Role.ROLE_ADMIN);
-				admin.setEnabled(true);
-				userRepository.save(admin);
-			} else {
-				User primaryAdmin = existingAdmins.get(0);
-				if (!adminUsername.equalsIgnoreCase(primaryAdmin.getUsername())) {
-					System.out.println(">>> Normalizing existing admin username from '" + primaryAdmin.getUsername() + "' to '" + adminUsername + "' <<<");
-					primaryAdmin.setUsername(adminUsername);
-					userRepository.save(primaryAdmin);
+				String envAdminUsername = System.getenv("ADMIN_USERNAME");
+				String envAdminPassword = System.getenv("ADMIN_PASSWORD");
+				if (isProdProfile) {
+					if (envAdminUsername == null || envAdminUsername.isBlank()
+							|| envAdminPassword == null || envAdminPassword.isBlank()
+							|| "Admin@123".equals(envAdminPassword.trim())) {
+						log.warn("[SECURITY] Skipping bootstrap admin seeding in prod profile: explicit non-default ADMIN_USERNAME and ADMIN_PASSWORD environment variables are required.");
+					} else {
+						User admin = new User();
+						admin.setUsername(envAdminUsername.trim().toLowerCase());
+						admin.setPassword(passwordEncoder.encode(envAdminPassword));
+						admin.setRole(Role.ROLE_ADMIN);
+						admin.setEnabled(true);
+						userRepository.save(admin);
+					}
+				} else {
+					String adminUsername = (envAdminUsername != null && !envAdminUsername.isBlank())
+							? envAdminUsername.trim().toLowerCase()
+							: "admin";
+					String adminPassword = (envAdminPassword != null && !envAdminPassword.isBlank())
+							? envAdminPassword
+							: "Admin@123";
+					User admin = new User();
+					admin.setUsername(adminUsername);
+					admin.setPassword(passwordEncoder.encode(adminPassword));
+					admin.setRole(Role.ROLE_ADMIN);
+					admin.setEnabled(true);
+					userRepository.save(admin);
 				}
 			}
 
-			// Clean up any stray ephemeral test employees left in local database
+			// Clean up any stray ephemeral test employees and orphaned test user accounts left in local database
 			employeeRepository.findAll().stream()
 					.filter(e -> (e.getEmployeeCode() != null && e.getEmployeeCode().toUpperCase().startsWith("B73LOCAL"))
 							|| "SQLite".equalsIgnoreCase(e.getFirstName())
-							|| "Tester".equalsIgnoreCase(e.getLastName()))
+							|| "Tester".equalsIgnoreCase(e.getLastName())
+							|| ("AutoFirst".equalsIgnoreCase(e.getFirstName()) && "AutoLast".equalsIgnoreCase(e.getLastName())
+									&& e.getEmail() != null && e.getEmail().toLowerCase().endsWith("@example.com"))
+							|| ("LifecycleUpdated".equalsIgnoreCase(e.getFirstName()) && "UserUpdated".equalsIgnoreCase(e.getLastName())
+									&& e.getEmail() != null && e.getEmail().toLowerCase().endsWith("@example.com")))
 					.forEach(e -> {
-						if (e.getEmployeeCode() != null) {
-							userRepository.findByUsernameIgnoreCase(e.getEmployeeCode()).ifPresent(userRepository::delete);
-						}
+						User linked = e.getUser();
+						String code = e.getEmployeeCode();
+						e.setUser(null);
+						employeeRepository.saveAndFlush(e);
 						employeeRepository.delete(e);
+						employeeRepository.flush();
+						if (linked != null && linked.getId() != null) {
+							userRepository.findById(linked.getId()).ifPresent(userRepository::delete);
+						}
+						if (code != null) {
+							userRepository.findByUsernameIgnoreCase(code).ifPresent(userRepository::delete);
+						}
 					});
 
-			if (employeeMasterSyncService != null) {
-				employeeMasterSyncService.syncOnStartup();
-			} else {
-				List<SeedEmployee> employees = csvEmployeeLoader.loadEmployees();
-				for (SeedEmployee seed : employees) {
-					if (!employeeRepository.existsByEmployeeCode(seed.getEmployeeCode())) {
-						Employee emp = new Employee();
-						emp.setEmployeeCode(seed.getEmployeeCode());
-						emp.setFirstName(seed.getFirstName());
-						emp.setLastName(seed.getLastName() == null ? "" : seed.getLastName());
-						emp.setEmail(seed.getEmail());
-						emp.setGender(seed.getGender());
-						if (seed.getContactNumber() != null) {
-							emp.setContactNumber(seed.getContactNumber());
+			// Clean orphaned test-only user rows with no linked employee
+			java.util.Set<Long> linkedUserIds = employeeRepository.findAll().stream()
+					.map(Employee::getUser)
+					.filter(java.util.Objects::nonNull)
+					.map(User::getId)
+					.filter(java.util.Objects::nonNull)
+					.collect(java.util.stream.Collectors.toSet());
+			userRepository.findAll().stream()
+					.filter(u -> u.getRole() == Role.ROLE_EMPLOYEE
+							&& u.getId() != null
+							&& !linkedUserIds.contains(u.getId())
+							&& u.getUsername() != null
+							&& (u.getUsername().toLowerCase().startsWith("b73local")
+									|| "sqlitetest".equalsIgnoreCase(u.getUsername())))
+					.forEach(userRepository::delete);
+
+			long currentEmpCount = employeeRepository.count();
+
+			if (!isProdProfile) {
+				if (currentEmpCount == 0 && autoSeedOnEmpty) {
+					if (employeeMasterSyncService != null && employeeMasterSyncService.resolveCanonicalFile().exists()) {
+						employeeMasterSyncService.syncOnStartup();
+					} else {
+						List<SeedEmployee> employees = csvEmployeeLoader.loadEmployees();
+						for (SeedEmployee seed : employees) {
+							if ("AutoFirst".equalsIgnoreCase(seed.getFirstName())
+									|| "LifecycleUpdated".equalsIgnoreCase(seed.getFirstName())
+									|| (seed.getEmail() != null && seed.getEmail().toLowerCase().endsWith("@example.com"))) {
+								continue;
+							}
+							if (!employeeRepository.existsByEmployeeCode(seed.getEmployeeCode())) {
+								Employee emp = new Employee();
+								emp.setEmployeeCode(seed.getEmployeeCode());
+								emp.setFirstName(seed.getFirstName());
+								emp.setLastName(seed.getLastName() == null ? "" : seed.getLastName());
+								emp.setEmail(seed.getEmail());
+								emp.setGender(seed.getGender());
+								if (seed.getContactNumber() != null) {
+									emp.setContactNumber(seed.getContactNumber());
+								}
+								employeeRepository.save(emp);
+							}
 						}
-						employeeRepository.save(emp);
 					}
+				} else if (autoSyncOnStartup && employeeMasterSyncService != null) {
+					employeeMasterSyncService.syncOnStartup();
 				}
 			}
 
 			List<User> allUsers = userRepository.findAll();
 			for (Employee emp : employeeRepository.findAll()) {
 				String uname = emp.getEmployeeCode().toLowerCase();
+				boolean isNewUser = false;
 				User user = allUsers.stream()
 						.filter(u -> u.getUsername() != null && u.getUsername().equalsIgnoreCase(uname))
 						.findFirst()
-						.orElseGet(() -> {
-							User u = new User();
-							u.setUsername(uname);
-							u.setRole(Role.ROLE_EMPLOYEE);
-							return u;
-						});
-				user.setPassword(passwordEncoder.encode("password123"));
-				user.setEnabled(true);
-				user = userRepository.save(user);
-				emp.setUser(user);
-				if (emp.getEmail() != null && emp.getEmail().contains("rajat.b13.")) {
-					emp.setEmail("rkmaurya080217@gmail.com");
+						.orElse(null);
+				if (user == null) {
+					if (isProdProfile) {
+						String envDefaultEmpPass = System.getenv("DEFAULT_EMPLOYEE_PASSWORD");
+						if (envDefaultEmpPass == null || envDefaultEmpPass.isBlank()
+								|| "password123".equals(envDefaultEmpPass.trim())) {
+							log.warn("[SECURITY] Skipping default employee credential seeding in prod profile for '{}': set non-default DEFAULT_EMPLOYEE_PASSWORD or create user accounts explicitly.", uname);
+							continue;
+						}
+						isNewUser = true;
+						user = new User();
+						user.setUsername(uname);
+						user.setRole(Role.ROLE_EMPLOYEE);
+						user.setPassword(passwordEncoder.encode(envDefaultEmpPass));
+						user.setEnabled(emp.isActive());
+						user = userRepository.save(user);
+					} else {
+						isNewUser = true;
+						user = new User();
+						user.setUsername(uname);
+						user.setRole(Role.ROLE_EMPLOYEE);
+						user.setPassword(passwordEncoder.encode("password123"));
+						user.setEnabled(emp.isActive());
+						user = userRepository.save(user);
+					}
+				} else if (user.isEnabled() != emp.isActive() || user.getRole() == null) {
+					user.setEnabled(emp.isActive());
+					if (user.getRole() == null) {
+						user.setRole(Role.ROLE_EMPLOYEE);
+					}
+					user = userRepository.save(user);
+				}
+				boolean empNeedsSave = false;
+				if (emp.getUser() == null || !emp.getUser().getId().equals(user.getId())) {
+					emp.setUser(user);
+					empNeedsSave = true;
 				}
 				if (emp.getLastName() == null) {
 					emp.setLastName("");
+					empNeedsSave = true;
 				}
-				employeeRepository.save(emp);
-				System.out.println("  -> Synchronized user credentials for: " + uname);
+				if (empNeedsSave) {
+					employeeRepository.save(emp);
+				}
+				if (isNewUser) {
+					System.out.println("  -> Initialized credentials for new employee user: " + uname);
+				}
 			}
 
 			// BATCH 116: Seed employee scheduling configurations (Department, Dev Team, Night Caps, Pairing)
@@ -257,7 +358,10 @@ public class DataInitializer {
 			if (ddl == null) {
 				return;
 			}
-			if (ddl.contains("audit_action") && ddl.toLowerCase().contains("check") && !ddl.contains("ADMIN_RECOVERY_REQUESTED")) {
+			if (ddl.contains("audit_action") && ddl.toLowerCase().contains("check")
+					&& (!ddl.contains("ADMIN_RECOVERY_REQUESTED")
+							|| !ddl.contains("HISTORICAL_IMPORT_CONFIRMED")
+							|| !ddl.contains("HISTORICAL_IMPORT_ROLLED_BACK"))) {
 				System.out.println(">>> Migrating SQLite system_audit_logs to remove restrictive CHECK constraint <<<");
 				List<String> indexSqls = jdbcTemplate.query(
 						"SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='system_audit_logs' AND sql IS NOT NULL",
@@ -299,6 +403,19 @@ public class DataInitializer {
 		} catch (Exception ignored) {
 		}
 		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_start_time TIME NULL");
+		} catch (Exception ignored) {}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_end_time TIME NULL");
+		} catch (Exception ignored) {}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN shift_overnight BOOLEAN NULL");
+		} catch (Exception ignored) {}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_assignments ADD COLUMN import_batch_id BIGINT NULL");
+			System.out.println(">>> Added import_batch_id column to roster_assignments <<<");
+		} catch (Exception ignored) {}
+		try {
 			int updatedManual = jdbcTemplate.update("UPDATE roster_assignments SET manual_assignment = 0 WHERE manual_assignment IS NULL");
 			if (updatedManual > 0) {
 				System.out.println(">>> Repaired " + updatedManual + " NULL manual_assignment rows in roster_assignments <<<");
@@ -318,6 +435,12 @@ public class DataInitializer {
 		try {
 			jdbcTemplate.execute("ALTER TABLE roster_cycles ADD COLUMN working_days INT DEFAULT 6");
 			System.out.println(">>> Added working_days column to roster_cycles <<<");
+		} catch (Exception ignored) {
+			// Column already exists or table not yet created
+		}
+		try {
+			jdbcTemplate.execute("ALTER TABLE roster_cycles ADD COLUMN import_batch_id BIGINT NULL");
+			System.out.println(">>> Added import_batch_id column to roster_cycles <<<");
 		} catch (Exception ignored) {
 			// Column already exists or table not yet created
 		}
@@ -360,6 +483,24 @@ public class DataInitializer {
 		try {
 			jdbcTemplate.execute("ALTER TABLE date_shift_preferences ADD COLUMN preference_type VARCHAR(30) DEFAULT 'PREFERRED'");
 			System.out.println(">>> Added preference_type column to date_shift_preferences <<<");
+		} catch (Exception ignored) {}
+	}
+
+	private void migrateHistoricalImportColumns(org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+		String[] alters = {
+				"ALTER TABLE historical_import_batches ADD COLUMN rolled_back_by VARCHAR(100) NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN rolled_back_at DATETIME(6) NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN rollback_reason VARCHAR(500) NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN imported_records_snapshot_json LONGTEXT NULL",
+				"ALTER TABLE historical_import_batches ADD COLUMN version BIGINT DEFAULT 0"
+		};
+		for (String ddl : alters) {
+			try {
+				jdbcTemplate.execute(ddl);
+			} catch (Exception ignored) {}
+		}
+		try {
+			jdbcTemplate.update("UPDATE historical_import_batches SET version = 0 WHERE version IS NULL");
 		} catch (Exception ignored) {}
 	}
 }

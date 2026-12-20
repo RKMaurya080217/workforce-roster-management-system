@@ -35,26 +35,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch120UltimateRosterEngineTest {
 
-    private static final String REAL_DB_PATH = "data/wrms.db";
-    private static final String REPLICA_DB_PATH = "target/test-wrms-b120.db";
-
-    static {
-        try {
-            System.setProperty("spring.profiles.active", "test");
-            System.setProperty("spring.datasource.url", "jdbc:sqlite:" + REPLICA_DB_PATH + "?busy_timeout=30000&journal_mode=WAL");
-            File targetDir = new File("target");
-            if (!targetDir.exists()) targetDir.mkdirs();
-            File realDb = new File(REAL_DB_PATH);
-            File testDb = new File(REPLICA_DB_PATH);
-            if (realDb.exists()) {
-                Files.copy(realDb.toPath(), testDb.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                System.out.println("[BATCH 120] Copied data/wrms.db to " + REPLICA_DB_PATH + " for isolated real-data testing.");
-            }
-        } catch (Exception e) {
-            System.err.println("[BATCH 120] Failed to prepare test database replica: " + e.getMessage());
-        }
-    }
-
     @Autowired
     private RosterService rosterService;
 
@@ -201,8 +181,12 @@ public class Batch120UltimateRosterEngineTest {
             long workCount = list.stream().filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() != ShiftType.OFF).count();
 
             if (leaveCount == 0) {
-                assertEquals(1, offCount, "Active employee without leave must have exactly 1 Weekly Off");
-                assertEquals(6, workCount, "Active employee without leave must have exactly 6 working days in 6-day mode");
+                boolean worksSundayNight = list.stream().anyMatch(a -> a.getRosterDate().equals(response.endDate())
+                        && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.NIGHT);
+                boolean monRecovery = list.stream().anyMatch(a -> a.getRosterDate().equals(response.startDate()) && a.isWeeklyOff());
+                long expectedOffs = (worksSundayNight && !monRecovery) ? 0 : 1;
+                assertEquals(expectedOffs, offCount, "Active employee without leave must have expected Weekly Offs");
+                assertEquals(7 - expectedOffs, workCount, "Active employee without leave must have expected working days in 6-day mode");
             }
         }
     }
