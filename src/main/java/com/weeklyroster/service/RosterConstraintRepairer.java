@@ -1352,6 +1352,90 @@ final class RosterConstraintRepairer {
 					break;
 				}
 			}
+
+			// Restore approved shift preferences via zero-impact 1-to-1 swaps when a neutral/less-preferred teammate holds the preferred shift
+			List<RosterAssignment> dayWorking = assignments.stream()
+					.filter(x -> x.getRosterDate().equals(date) && !x.isWeeklyOff() && !x.isOnLeave()
+							&& !x.isManualAssignment() && !x.isOverridden() && x.getShift() != null)
+					.toList();
+			for (RosterAssignment a : dayWorking) {
+				ShiftType curType = a.getShift().getShiftType();
+				if (curType == ShiftType.OFF || curType == ShiftType.NIGHT) continue;
+				Employee emp = a.getEmployee();
+				if (isDevelopmentTeam(emp) && !ctx.isWeekend().test(date)) continue;
+				ApplicablePreference pref = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+				if (pref == null || !pref.hasPreferredShifts()) continue;
+				if (preferredShiftSelectionTier(pref, curType, date) < 3) continue;
+
+				List<ShiftType> prefOrder = (pref.preferredShiftOrder() != null && !pref.preferredShiftOrder().isEmpty())
+						? pref.preferredShiftOrder()
+						: new ArrayList<>(pref.preferredShifts());
+				List<RosterAssignment> empList = empAssignments.getOrDefault(emp.getId(), Collections.emptyList());
+				int empIdx = empList.indexOf(a);
+				RosterAssignment empPrev = empIdx > 0 ? empList.get(empIdx - 1) : null;
+				RosterAssignment empNext = empIdx < empList.size() - 1 ? empList.get(empIdx + 1) : null;
+				boolean swapped = false;
+				for (ShiftType targetType : prefOrder) {
+					if (targetType == ShiftType.OFF || targetType == ShiftType.NIGHT || targetType == curType) continue;
+					if (!ctx.isEligible().test(emp, targetType, pref, date)) continue;
+					Shift targetShift = shifts.get(targetType);
+					if (targetShift == null || !hasRestWithAdjacent(emp.getId(), date, targetShift, empPrev, empNext)) continue;
+					Shift curShift = shifts.get(curType);
+					for (RosterAssignment partner : dayWorking) {
+						if (partner == a || partner.getShift() == null || partner.getShift().getShiftType() != targetType) continue;
+						Employee pEmp = partner.getEmployee();
+						if (isDevelopmentTeam(pEmp) && !ctx.isWeekend().test(date) && curType != ShiftType.GENERAL) continue;
+						ApplicablePreference pPref = preferencesMap != null ? preferencesMap.get(pEmp.getId()) : null;
+						if (preferredShiftSelectionTier(pPref, targetType, date) < 2) continue;
+						if (preferredShiftSelectionTier(pPref, curType, date) >= 3) continue;
+						if (!ctx.isEligible().test(pEmp, curType, pPref, date)) continue;
+						List<RosterAssignment> pList = empAssignments.getOrDefault(pEmp.getId(), Collections.emptyList());
+						int pIdx = pList.indexOf(partner);
+						RosterAssignment pPrev = pIdx > 0 ? pList.get(pIdx - 1) : null;
+						RosterAssignment pNext = pIdx < pList.size() - 1 ? pList.get(pIdx + 1) : null;
+						if (!hasRestWithAdjacent(pEmp.getId(), date, curShift, pPrev, pNext)) continue;
+
+						a.setShift(targetShift);
+						partner.setShift(curShift);
+						shiftMap.computeIfAbsent(curType, k -> new ArrayList<>()).remove(a);
+						shiftMap.computeIfAbsent(targetType, k -> new ArrayList<>()).remove(partner);
+						shiftMap.computeIfAbsent(targetType, k -> new ArrayList<>()).add(a);
+						shiftMap.computeIfAbsent(curType, k -> new ArrayList<>()).add(partner);
+						swapped = true;
+						break;
+					}
+					if (swapped) break;
+					// 2-step slide: if current shift (e.g. MORNING) can be refilled by a surplus teammate on another shift (e.g. EVENING >= 2),
+					// move emp onto their preferred shift (e.g. GENERAL) and slide the surplus teammate into current shift (keeping exact coverage).
+					if (curType == ShiftType.MORNING && targetType == ShiftType.GENERAL
+							&& shiftMap.getOrDefault(ShiftType.EVENING, Collections.emptyList()).size() >= 2) {
+						for (RosterAssignment surplus : dayWorking) {
+							if (surplus == a || surplus.getShift() == null || surplus.getShift().getShiftType() != ShiftType.EVENING) continue;
+							Employee sEmp = surplus.getEmployee();
+							if (isDevelopmentTeam(sEmp) && !ctx.isWeekend().test(date)) continue;
+							ApplicablePreference sPref = preferencesMap != null ? preferencesMap.get(sEmp.getId()) : null;
+							if (preferredShiftSelectionTier(sPref, ShiftType.EVENING, date) < 2) continue;
+							if (preferredShiftSelectionTier(sPref, curType, date) >= 3) continue;
+							if (!ctx.isEligible().test(sEmp, curType, sPref, date)) continue;
+							List<RosterAssignment> sList = empAssignments.getOrDefault(sEmp.getId(), Collections.emptyList());
+							int sIdx = sList.indexOf(surplus);
+							RosterAssignment sPrev = sIdx > 0 ? sList.get(sIdx - 1) : null;
+							RosterAssignment sNext = sIdx < sList.size() - 1 ? sList.get(sIdx + 1) : null;
+							if (!hasRestWithAdjacent(sEmp.getId(), date, curShift, sPrev, sNext)) continue;
+
+							a.setShift(targetShift);
+							surplus.setShift(curShift);
+							shiftMap.computeIfAbsent(curType, k -> new ArrayList<>()).remove(a);
+							shiftMap.computeIfAbsent(ShiftType.EVENING, k -> new ArrayList<>()).remove(surplus);
+							shiftMap.computeIfAbsent(targetType, k -> new ArrayList<>()).add(a);
+							shiftMap.computeIfAbsent(curType, k -> new ArrayList<>()).add(surplus);
+							swapped = true;
+							break;
+						}
+						if (swapped) break;
+					}
+				}
+			}
 		}
 	}
 

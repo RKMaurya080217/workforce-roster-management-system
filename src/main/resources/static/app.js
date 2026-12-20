@@ -10903,6 +10903,8 @@ function getMondayDatesFromInput(rawDate) {
   return dates;
 }
 
+const PREGEN_VALID_PINS = new Set(["OFF", "LEAVE", "MORNING", "EVENING", "GENERAL", "NIGHT"]);
+
 function normalizePinnedSlotsPayload(rawPins) {
   const cleaned = {};
   if (!rawPins) return cleaned;
@@ -10910,8 +10912,9 @@ function normalizePinnedSlotsPayload(rawPins) {
     if (!dateMap) continue;
     const empClean = {};
     for (const [dt, val] of Object.entries(dateMap)) {
-      if (val === "OFF" || val === "LEAVE") {
-        empClean[dt] = val;
+      const upper = typeof val === "string" ? val.trim().toUpperCase() : "";
+      if (PREGEN_VALID_PINS.has(upper)) {
+        empClean[dt] = upper;
       }
     }
     if (Object.keys(empClean).length > 0) {
@@ -10919,6 +10922,18 @@ function normalizePinnedSlotsPayload(rawPins) {
     }
   }
   return cleaned;
+}
+
+function getPreGenPinCssClass(val) {
+  switch (val) {
+    case "MORNING": return "pregen-morning";
+    case "GENERAL": return "pregen-general";
+    case "EVENING": return "pregen-evening";
+    case "NIGHT": return "pregen-night";
+    case "OFF": return "pregen-off";
+    case "LEAVE": return "pregen-leave";
+    default: return "pregen-auto";
+  }
 }
 
 async function loadPreGenDummyGridData(rawDate) {
@@ -10987,6 +11002,7 @@ function renderPreGenDummyGrid() {
 
   let totalOffPins = 0;
   let totalLeavePins = 0;
+  let totalShiftPins = 0;
   let totalDbLeaves = 0;
 
   const dayAvailCounts = dates.map(d => {
@@ -11002,12 +11018,42 @@ function renderPreGenDummyGrid() {
     return avail;
   });
 
+  const dayPinnedNightCounts = dates.map(d => {
+    let n = 0;
+    for (const emp of employees) {
+      if (pins[emp.id] && pins[emp.id][d.iso] === "NIGHT") {
+        n++;
+      }
+    }
+    return n;
+  });
+
   const rowsHtml = employees.map(emp => {
     const empId = emp.id;
     const empName = `${emp.firstName || ""} ${emp.lastName || ""}`.trim() || emp.employeeCode || `EMP-${empId}`;
     const empCode = emp.employeeCode || "";
+    const isFemale = String(emp.gender || "").toUpperCase() === "FEMALE";
+    const allowedOptions = isFemale
+      ? [
+          { value: "AUTO", label: "Auto" },
+          { value: "MORNING", label: "MOR" },
+          { value: "GENERAL", label: "GEN" },
+          { value: "OFF", label: "OFF" },
+          { value: "LEAVE", label: "LEAVE" }
+        ]
+      : [
+          { value: "AUTO", label: "Auto" },
+          { value: "MORNING", label: "MOR" },
+          { value: "GENERAL", label: "GEN" },
+          { value: "EVENING", label: "EVE" },
+          { value: "NIGHT", label: "NGT" },
+          { value: "OFF", label: "OFF" },
+          { value: "LEAVE", label: "LEAVE" }
+        ];
+
     let empOff = 0;
     let empLeave = 0;
+    let empShifts = 0;
 
     const cellsHtml = dates.map(d => {
       const isDb = !!dbLeaves[`${empId}_${d.iso}`];
@@ -11016,39 +11062,51 @@ function renderPreGenDummyGrid() {
         totalDbLeaves++;
         return `<td><button type="button" class="pregen-cell-btn pregen-db-leave" disabled title="Approved DB leave (read-only)">DB LEAVE</button></td>`;
       }
-      const val = (pins[empId] && pins[empId][d.iso]) ? pins[empId][d.iso] : "AUTO";
-      let cls = "pregen-auto";
-      let text = "Auto";
+      const rawVal = (pins[empId] && pins[empId][d.iso]) ? pins[empId][d.iso] : "AUTO";
+      const val = (isFemale && (rawVal === "EVENING" || rawVal === "NIGHT")) ? "AUTO" : rawVal;
+      const cls = getPreGenPinCssClass(val);
       if (val === "OFF") {
-        cls = "pregen-off";
-        text = "OFF";
         empOff++;
         totalOffPins++;
       } else if (val === "LEAVE") {
-        cls = "pregen-leave";
-        text = "LEAVE";
         empLeave++;
         totalLeavePins++;
+      } else if (val !== "AUTO") {
+        empShifts++;
+        totalShiftPins++;
       }
-      return `<td><button type="button" class="pregen-cell-btn ${cls}" data-pregen-emp="${escapeHTML(String(empId))}" data-pregen-date="${escapeHTML(d.iso)}" title="Click to cycle Auto → OFF → LEAVE">${text}</button></td>`;
+      const optionsHtml = allowedOptions.map(opt => {
+        const selectedAttr = opt.value === val ? " selected" : "";
+        return `<option value="${escapeHTML(opt.value)}"${selectedAttr}>${escapeHTML(opt.label)}</option>`;
+      }).join("");
+      const titleText = isFemale
+        ? "Select AUTO, MORNING, GENERAL, OFF, or LEAVE (Female: EVENING/NIGHT restricted)"
+        : "Select AUTO, MORNING, GENERAL, EVENING, NIGHT, OFF, or LEAVE";
+      return `<td><select class="pregen-cell-select ${cls}" data-pregen-emp="${escapeHTML(String(empId))}" data-pregen-date="${escapeHTML(d.iso)}" title="${escapeHTML(titleText)}" aria-label="${escapeHTML(empName)} on ${escapeHTML(d.iso)}">${optionsHtml}</select></td>`;
     }).join("");
+
+    const genderTag = isFemale ? " &bull; F" : " &bull; M";
+    const summaryParts = [`${empOff} OFF`, `${empLeave} LV`];
+    if (empShifts > 0) summaryParts.push(`${empShifts} SH`);
 
     return `
       <tr>
         <td class="pregen-emp-col">
           <div style="font-weight:700; color:var(--text-main);">${escapeHTML(empName)}</div>
-          <div style="font-size:0.68rem; color:var(--text-muted);">${escapeHTML(empCode)}</div>
+          <div style="font-size:0.68rem; color:var(--text-muted);">${escapeHTML(empCode)}${genderTag}</div>
         </td>
         ${cellsHtml}
-        <td class="pregen-emp-summary">${empOff} OFF / ${empLeave} LV</td>
+        <td class="pregen-emp-summary">${summaryParts.join(" / ")}</td>
       </tr>
     `;
   }).join("");
 
   const footerAvailHtml = dates.map((d, idx) => {
     const minReq = d.isWeekend ? 3 : 4;
-    const cls = dayAvailCounts[idx] < minReq ? "pregen-day-count-low" : "";
-    return `<td class="${cls}" title="Available staff on ${escapeHTML(d.iso)}">${dayAvailCounts[idx]} avl</td>`;
+    const pinnedN = dayPinnedNightCounts[idx];
+    const cls = (dayAvailCounts[idx] < minReq || pinnedN > 1) ? "pregen-day-count-low" : "";
+    const nTag = pinnedN > 0 ? `<div style="font-size:0.65rem; font-weight:700;">${pinnedN} NGT</div>` : "";
+    return `<td class="${cls}" title="Available staff on ${escapeHTML(d.iso)} (${pinnedN} pinned night)">${dayAvailCounts[idx]} avl${nTag}</td>`;
   }).join("");
 
   container.innerHTML = `
@@ -11074,25 +11132,38 @@ function renderPreGenDummyGrid() {
   `;
 
   if (summaryEl) {
-    summaryEl.textContent = `Click any cell to cycle: Auto → OFF → LEAVE → Auto. Locked: ${totalOffPins} OFF, ${totalLeavePins} LEAVE`
-      + (totalDbLeaves > 0 ? ` (${totalDbLeaves} approved DB leave slot(s) shown read-only).` : ".");
+    summaryEl.textContent = `Locked: ${totalShiftPins} shift(s), ${totalOffPins} OFF, ${totalLeavePins} LEAVE`
+      + (totalDbLeaves > 0 ? ` (${totalDbLeaves} approved DB leave slot(s) shown read-only).` : ".")
+      + " Female employees restrict EVENING/NIGHT. Pinning NIGHT auto-locks recovery OFF on D+1.";
   }
 
-  container.querySelectorAll(".pregen-cell-btn[data-pregen-emp]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const empId = btn.getAttribute("data-pregen-emp");
-      const dt = btn.getAttribute("data-pregen-date");
+  container.querySelectorAll(".pregen-cell-select[data-pregen-emp]").forEach(sel => {
+    sel.addEventListener("change", () => {
+      const empId = sel.getAttribute("data-pregen-emp");
+      const dt = sel.getAttribute("data-pregen-date");
+      const next = String(sel.value || "AUTO").trim().toUpperCase();
       if (!state.pregenPinnedSlots) state.pregenPinnedSlots = {};
       if (!state.pregenPinnedSlots[empId]) state.pregenPinnedSlots[empId] = {};
-      const cur = state.pregenPinnedSlots[empId][dt] || "AUTO";
-      const next = cur === "AUTO" ? "OFF" : (cur === "OFF" ? "LEAVE" : "AUTO");
-      if (next === "AUTO") {
+
+      if (next === "AUTO" || !PREGEN_VALID_PINS.has(next)) {
         delete state.pregenPinnedSlots[empId][dt];
         if (Object.keys(state.pregenPinnedSlots[empId]).length === 0) {
           delete state.pregenPinnedSlots[empId];
         }
       } else {
         state.pregenPinnedSlots[empId][dt] = next;
+        if (next === "NIGHT") {
+          const dtIdx = dates.findIndex(d => d.iso === dt);
+          if (dtIdx >= 0 && dtIdx < dates.length - 1) {
+            const nextIso = dates[dtIdx + 1].iso;
+            const nextIsDbLeave = !!dbLeaves[`${empId}_${nextIso}`];
+            const nextPin = state.pregenPinnedSlots[empId][nextIso];
+            if (!nextIsDbLeave && !nextPin) {
+              state.pregenPinnedSlots[empId][nextIso] = "OFF";
+              toast(`Auto-locked recovery OFF on ${nextIso} after pinned NIGHT.`, "info");
+            }
+          }
+        }
       }
       renderPreGenDummyGrid();
     });

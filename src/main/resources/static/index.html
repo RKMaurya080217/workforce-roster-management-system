@@ -982,7 +982,7 @@
         <button class="modal-close" data-close-modal="generateRosterModal">&times;</button>
       </div>
       <form id="generateRosterForm" class="modal-body stack-gap">
-        <p class="modal-desc">Select the Monday start date for the 7-day cycle. Optionally lock Weekly OFF or LEAVE slots in the dummy grid below before generating.</p>
+        <p class="modal-desc">Select the Monday start date for the 7-day cycle. Optionally lock any shift (<code>MORNING</code>, <code>GENERAL</code>, <code>EVENING</code>, <code>NIGHT</code>), <code>OFF</code>, or <code>LEAVE</code> slot in the pre-generation grid below before generating.</p>
 
         <div class="pregen-controls-row">
           <div class="form-group">
@@ -1008,21 +1008,25 @@
           </div>
         </div>
 
-        <!-- Pre-Generation Weekly Off & Leave Picker (Dummy Roster Grid) -->
+        <!-- Pre-Generation Full Shift, Weekly Off & Leave Picker (Dummy Roster Grid) -->
         <div class="pregen-picker-card">
           <div class="pregen-picker-header">
             <div>
-              <strong style="font-size:0.9rem; color:var(--text-main);">Pre-Generation Weekly Off &amp; Leave Picker</strong>
+              <strong style="font-size:0.9rem; color:var(--text-main);">Pre-Generation Shift, Weekly Off &amp; Leave Picker</strong>
               <div class="pregen-legend">
                 <span class="pregen-legend-chip pregen-auto">Auto</span>
-                <span class="pregen-legend-chip pregen-off">OFF (Locked)</span>
-                <span class="pregen-legend-chip pregen-leave">LEAVE (Locked)</span>
+                <span class="pregen-legend-chip pregen-morning">MOR</span>
+                <span class="pregen-legend-chip pregen-general">GEN</span>
+                <span class="pregen-legend-chip pregen-evening">EVE</span>
+                <span class="pregen-legend-chip pregen-night">NGT</span>
+                <span class="pregen-legend-chip pregen-off">OFF</span>
+                <span class="pregen-legend-chip pregen-leave">LEAVE</span>
                 <span class="pregen-legend-chip pregen-db-leave">DB Leave</span>
               </div>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" id="pregenClearSelectionsBtn">Clear Selections</button>
           </div>
-          <div id="pregenGridSummary" class="pregen-grid-summary">Click any cell to cycle: Auto &rarr; OFF &rarr; LEAVE &rarr; Auto.</div>
+          <div id="pregenGridSummary" class="pregen-grid-summary">Select any cell dropdown to lock AUTO, OFF, LEAVE, MORNING, EVENING, GENERAL, or NIGHT (Female: MORNING/GENERAL/OFF/LEAVE only).</div>
           <div id="pregenDummyGridContainer" class="pregen-grid-wrap">
             <div style="padding:14px; text-align:center; color:var(--text-muted); font-size:0.82rem;">Loading employees and approved leaves...</div>
           </div>
@@ -1031,7 +1035,7 @@
         <div class="alert-info-box" style="border-left: 4px solid var(--accent-primary, #2563eb); background: rgba(37, 99, 235, 0.06); padding: 10px 14px; border-radius: 6px;">
           <strong style="color:var(--text-main); font-size:0.85rem;">Zero-Email Draft Guarantee:</strong>
           <p style="margin: 4px 0 0; font-size: 0.8rem; color: var(--text-muted);">
-            Generating candidates sends <strong>ZERO emails</strong>. Locked OFF/LEAVE pins are never overridden by the solver. Email is sent <strong>ONLY</strong> when you explicitly click <em>Finalize &amp; Publish</em>.
+            Generating candidates sends <strong>ZERO emails</strong>. Locked shifts, OFF, and LEAVE pins are never overridden by the solver (pinning <code>NIGHT</code> automatically locks recovery <code>OFF</code> on D+1 unless D+1 is also <code>NIGHT</code>). Email is sent <strong>ONLY</strong> when you explicitly click <em>Finalize &amp; Publish</em>.
           </p>
         </div>
 
