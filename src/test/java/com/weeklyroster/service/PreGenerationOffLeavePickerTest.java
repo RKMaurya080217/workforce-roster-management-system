@@ -239,10 +239,15 @@ class PreGenerationOffLeavePickerTest {
                 () -> rosterService.generateMultipleCandidates(monday, 6, 3, overbooked));
         assertTrue(ex2.getMessage().contains("CRITICAL CONFLICT"), "Expected CRITICAL CONFLICT, got: " + ex2.getMessage());
 
-        Map<Long, Map<String, String>> invalid = Map.of(1L, Map.of(tuesday, "MORNING"));
+        Map<Long, Map<String, String>> invalid = Map.of(1L, Map.of(tuesday, "INVALID_SHIFT"));
         BusinessException ex3 = assertThrows(BusinessException.class,
                 () -> rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL, 6, invalid));
         assertTrue(ex3.getMessage().contains("CRITICAL CONFLICT"), "Expected CRITICAL CONFLICT for invalid pin value, got: " + ex3.getMessage());
+
+        Map<Long, Map<String, String>> femaleNight = Map.of(2L, Map.of(tuesday, "NIGHT"));
+        BusinessException ex4 = assertThrows(BusinessException.class,
+                () -> rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL, 6, femaleNight));
+        assertTrue(ex4.getMessage().contains("CRITICAL CONFLICT"), "Expected CRITICAL CONFLICT for female NIGHT pin, got: " + ex4.getMessage());
     }
 
     @Test

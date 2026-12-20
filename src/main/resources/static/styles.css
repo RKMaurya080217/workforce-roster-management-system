@@ -7936,10 +7936,60 @@ body.sidebar-mobile-locked {
   opacity: 0.92;
 }
 
+.pregen-cell-select {
+  width: 100%;
+  min-width: 78px;
+  padding: 4px 4px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  text-align-last: center;
+  transition: transform 0.08s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.pregen-cell-select:hover:not(:disabled),
+.pregen-cell-select:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+}
+
+.pregen-cell-select option {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+}
+
 .pregen-auto {
   background: #f8fafc;
   color: #64748b;
   border-color: #cbd5e1;
+}
+
+.pregen-morning {
+  background: rgba(14, 165, 233, 0.16);
+  color: #075985;
+  border-color: #0ea5e9;
+}
+
+.pregen-general {
+  background: rgba(16, 185, 129, 0.16);
+  color: #065f46;
+  border-color: #10b981;
+}
+
+.pregen-evening {
+  background: rgba(139, 92, 246, 0.16);
+  color: #5b21b6;
+  border-color: #8b5cf6;
+}
+
+.pregen-night {
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  border-color: #0f172a;
 }
 
 .pregen-off {

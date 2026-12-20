@@ -342,17 +342,22 @@ public class Batch119FairRosterOptimizationTest {
         dp.setReason("Date-Specific Override for Thursday");
         dateShiftPreferenceRepository.saveAndFlush(dp);
 
-        RosterCycleResponse response = rosterService.doGenerateWeeklyRoster(targetMonday, GenerationMode.AUTOMATIC, 6);
-        assertNotNull(response);
-        assertEquals(0, response.criticalConflicts());
+        try {
+            RosterCycleResponse response = rosterService.doGenerateWeeklyRoster(targetMonday, GenerationMode.AUTOMATIC, 6);
+            assertNotNull(response);
+            assertEquals(0, response.criticalConflicts());
 
-        List<RosterAssignment> thursdayAssignments = rosterAssignmentRepository
-                .findByEmployeeIdAndRosterDate(emp.getId(), thursday);
-        assertFalse(thursdayAssignments.isEmpty());
-        RosterAssignment assigned = thursdayAssignments.get(0);
+            List<RosterAssignment> thursdayAssignments = rosterAssignmentRepository
+                    .findByEmployeeIdAndRosterDate(emp.getId(), thursday);
+            assertFalse(thursdayAssignments.isEmpty());
+            RosterAssignment assigned = thursdayAssignments.get(0);
 
-        assertEquals(ShiftType.MORNING, assigned.getShift().getShiftType(),
-                "Date-specific preference (Priority 3) must override Recurring preference (Priority 4)");
+            assertEquals(ShiftType.MORNING, assigned.getShift().getShiftType(),
+                    "Date-specific preference (Priority 3) must override Recurring preference (Priority 4)");
+        } finally {
+            dateShiftPreferenceRepository.delete(dp);
+            recurringShiftPreferenceRepository.delete(rp);
+        }
     }
 
     @Test
