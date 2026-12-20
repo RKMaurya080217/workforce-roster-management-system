@@ -440,6 +440,8 @@ public final class RosterScoringHelper {
                         List<RosterAssignment> pList = empMap.getOrDefault(pairedEmp.getId(), Collections.emptyList());
                         Map<LocalDate, RosterAssignment> rDateMap = rList.stream()
                                 .collect(Collectors.toMap(RosterAssignment::getRosterDate, a -> a, (a1, a2) -> a1));
+                        ApplicablePreference rPref = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+                        ApplicablePreference pPref = preferencesMap != null ? preferencesMap.get(pairedEmp.getId()) : null;
                         for (RosterAssignment pA : pList) {
                             RosterAssignment rA = rDateMap.get(pA.getRosterDate());
                             if (rA != null) {
@@ -450,8 +452,10 @@ public final class RosterScoringHelper {
                                     ShiftType pType = pA.getShift() != null ? pA.getShift().getShiftType() : null;
                                     if (rType == ShiftType.MORNING && pType == ShiftType.MORNING) {
                                         continuityScore += 500;
-                                    } else if ((rType == ShiftType.EVENING && pType == ShiftType.MORNING)
-                                            || (rType == ShiftType.MORNING && pType == ShiftType.EVENING)) {
+                                    } else if ((rType == ShiftType.EVENING && pType == ShiftType.MORNING
+                                            && !explicitlyPrefersShift(rPref, ShiftType.EVENING, pA.getRosterDate()))
+                                            || (rType == ShiftType.MORNING && pType == ShiftType.EVENING
+                                            && !explicitlyPrefersShift(pPref, ShiftType.EVENING, pA.getRosterDate()))) {
                                         continuityScore -= 25000;
                                     }
                                 }
@@ -509,6 +513,22 @@ public final class RosterScoringHelper {
                 nightFairnessScore, eveningFairnessScore, workloadBalanceScore,
                 weeklyOffDistributionScore, rollingHistoryScore
         );
+    }
+
+    public static boolean explicitlyPrefersShift(ApplicablePreference pref, ShiftType shiftType, LocalDate date) {
+        if (pref == null || shiftType == null) {
+            return false;
+        }
+        if (date != null) {
+            if (pref.isShiftAvoidedOnDate(shiftType, date)) {
+                return false;
+            }
+            ShiftType target = pref.getTargetShiftForDate(date);
+            if (target != null) {
+                return target == shiftType;
+            }
+        }
+        return pref.isShiftPreferred(shiftType);
     }
 
     public static boolean hasSingleNightUnpairedDesignation(Employee e) {
@@ -606,11 +626,15 @@ public final class RosterScoringHelper {
             }
         }
 
-        // Paired Employee Synchronization Pairing (Prefer Morning together, avoid late Evening)
+        // Paired Employee Synchronization Pairing (Prefer Morning together, avoid late Evening unless explicitly preferred)
         if (employee != null && employee.getPairedEmployeeId() != null) {
-            if (shiftType == ShiftType.MORNING) {
+            boolean prefersEvening = explicitlyPrefersShift(pref, ShiftType.EVENING, date);
+            boolean prefersNonMorning = (pref != null && pref.hasPreferredShifts() && !pref.isShiftPreferred(ShiftType.MORNING))
+                    || (pref != null && date != null && pref.getTargetShiftForDate(date) != null
+                    && pref.getTargetShiftForDate(date) != ShiftType.MORNING);
+            if (shiftType == ShiftType.MORNING && !prefersNonMorning) {
                 score -= 8000;
-            } else if (shiftType == ShiftType.EVENING) {
+            } else if (shiftType == ShiftType.EVENING && !prefersEvening) {
                 score += 45000;
             }
         }
