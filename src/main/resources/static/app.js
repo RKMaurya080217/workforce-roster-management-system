@@ -10860,21 +10860,277 @@ function openFeasibilityModal(cycle) {
   openModal("feasibilityModal");
 }
 
-// Generate Roster Modal
+// Generate Roster Modal + Pre-Generation Weekly Off & Leave Picker
+let pregenListenersBound = false;
+
+function getNextMondayIso() {
+  const now = new Date();
+  const day = now.getDay(); // 0=Sun..6=Sat
+  const diff = (8 - day) % 7 || 7;
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (day === 1 ? 0 : diff));
+  const y = target.getFullYear();
+  const m = String(target.getMonth() + 1).padStart(2, "0");
+  const d = String(target.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getMondayDatesFromInput(rawDate) {
+  let base;
+  if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    const [y, m, d] = rawDate.split("-").map(Number);
+    base = new Date(y, m - 1, d);
+  } else {
+    const iso = getNextMondayIso();
+    const [y, m, d] = iso.split("-").map(Number);
+    base = new Date(y, m - 1, d);
+  }
+  const day = base.getDay();
+  const offsetToMon = day === 0 ? -6 : 1 - day;
+  const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offsetToMon);
+  const dates = [];
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    dates.push({
+      iso: `${y}-${m}-${d}`,
+      label: dt.toLocaleDateString("en-IN", { weekday: "short" }),
+      shortDate: `${d}/${m}`,
+      isWeekend: dt.getDay() === 0 || dt.getDay() === 6
+    });
+  }
+  return dates;
+}
+
+function normalizePinnedSlotsPayload(rawPins) {
+  const cleaned = {};
+  if (!rawPins) return cleaned;
+  for (const [empId, dateMap] of Object.entries(rawPins)) {
+    if (!dateMap) continue;
+    const empClean = {};
+    for (const [dt, val] of Object.entries(dateMap)) {
+      if (val === "OFF" || val === "LEAVE") {
+        empClean[dt] = val;
+      }
+    }
+    if (Object.keys(empClean).length > 0) {
+      cleaned[empId] = empClean;
+    }
+  }
+  return cleaned;
+}
+
+async function loadPreGenDummyGridData(rawDate) {
+  const dates = getMondayDatesFromInput(rawDate);
+  const startIso = dates[0].iso;
+  const endIso = dates[6].iso;
+  state.pregenDates = dates;
+  state.pregenApprovedLeaves = {};
+
+  // Drop pins that fall outside the newly selected week
+  const validDates = new Set(dates.map(d => d.iso));
+  const currentPins = state.pregenPinnedSlots || {};
+  for (const empId of Object.keys(currentPins)) {
+    for (const dt of Object.keys(currentPins[empId] || {})) {
+      if (!validDates.has(dt)) {
+        delete currentPins[empId][dt];
+      }
+    }
+    if (Object.keys(currentPins[empId] || {}).length === 0) {
+      delete currentPins[empId];
+    }
+  }
+
+  try {
+    const empResp = await apiRequest("/api/employees");
+    state.pregenEmployees = (Array.isArray(empResp) ? empResp : []).filter(e => e && e.active !== false);
+  } catch (err) {
+    console.warn("Could not load active employees for pre-gen grid:", err);
+    state.pregenEmployees = [];
+  }
+
+  try {
+    const leaveResp = await apiRequest(`/api/leaves/calendar?startDate=${encodeURIComponent(startIso)}&endDate=${encodeURIComponent(endIso)}`);
+    if (Array.isArray(leaveResp)) {
+      for (const lv of leaveResp) {
+        if (lv && lv.status === "APPROVED" && lv.employeeId && lv.startDate && lv.endDate) {
+          for (const d of dates) {
+            if (d.iso >= lv.startDate && d.iso <= lv.endDate) {
+              state.pregenApprovedLeaves[`${lv.employeeId}_${d.iso}`] = true;
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Could not load approved leaves for pre-gen grid:", err);
+  }
+
+  renderPreGenDummyGrid();
+}
+
+function renderPreGenDummyGrid() {
+  const container = document.getElementById("pregenDummyGridContainer");
+  const summaryEl = document.getElementById("pregenGridSummary");
+  if (!container) return;
+
+  const employees = state.pregenEmployees || [];
+  const dates = state.pregenDates || [];
+  const pins = state.pregenPinnedSlots || {};
+  const dbLeaves = state.pregenApprovedLeaves || {};
+
+  if (employees.length === 0 || dates.length === 0) {
+    container.innerHTML = `<div style="padding:14px; text-align:center; color:var(--text-muted); font-size:0.82rem;">No active employees found for this cycle.</div>`;
+    return;
+  }
+
+  let totalOffPins = 0;
+  let totalLeavePins = 0;
+  let totalDbLeaves = 0;
+
+  const dayAvailCounts = dates.map(d => {
+    let avail = 0;
+    for (const emp of employees) {
+      const empId = emp.id;
+      const isDb = !!dbLeaves[`${empId}_${d.iso}`];
+      const pinVal = pins[empId] ? pins[empId][d.iso] : null;
+      if (!isDb && pinVal !== "OFF" && pinVal !== "LEAVE") {
+        avail++;
+      }
+    }
+    return avail;
+  });
+
+  const rowsHtml = employees.map(emp => {
+    const empId = emp.id;
+    const empName = `${emp.firstName || ""} ${emp.lastName || ""}`.trim() || emp.employeeCode || `EMP-${empId}`;
+    const empCode = emp.employeeCode || "";
+    let empOff = 0;
+    let empLeave = 0;
+
+    const cellsHtml = dates.map(d => {
+      const isDb = !!dbLeaves[`${empId}_${d.iso}`];
+      if (isDb) {
+        empLeave++;
+        totalDbLeaves++;
+        return `<td><button type="button" class="pregen-cell-btn pregen-db-leave" disabled title="Approved DB leave (read-only)">DB LEAVE</button></td>`;
+      }
+      const val = (pins[empId] && pins[empId][d.iso]) ? pins[empId][d.iso] : "AUTO";
+      let cls = "pregen-auto";
+      let text = "Auto";
+      if (val === "OFF") {
+        cls = "pregen-off";
+        text = "OFF";
+        empOff++;
+        totalOffPins++;
+      } else if (val === "LEAVE") {
+        cls = "pregen-leave";
+        text = "LEAVE";
+        empLeave++;
+        totalLeavePins++;
+      }
+      return `<td><button type="button" class="pregen-cell-btn ${cls}" data-pregen-emp="${escapeHTML(String(empId))}" data-pregen-date="${escapeHTML(d.iso)}" title="Click to cycle Auto → OFF → LEAVE">${text}</button></td>`;
+    }).join("");
+
+    return `
+      <tr>
+        <td class="pregen-emp-col">
+          <div style="font-weight:700; color:var(--text-main);">${escapeHTML(empName)}</div>
+          <div style="font-size:0.68rem; color:var(--text-muted);">${escapeHTML(empCode)}</div>
+        </td>
+        ${cellsHtml}
+        <td class="pregen-emp-summary">${empOff} OFF / ${empLeave} LV</td>
+      </tr>
+    `;
+  }).join("");
+
+  const footerAvailHtml = dates.map((d, idx) => {
+    const minReq = d.isWeekend ? 3 : 4;
+    const cls = dayAvailCounts[idx] < minReq ? "pregen-day-count-low" : "";
+    return `<td class="${cls}" title="Available staff on ${escapeHTML(d.iso)}">${dayAvailCounts[idx]} avl</td>`;
+  }).join("");
+
+  container.innerHTML = `
+    <table class="pregen-grid-table">
+      <thead>
+        <tr>
+          <th class="pregen-emp-col">Employee</th>
+          ${dates.map(d => `<th><div>${escapeHTML(d.label)}</div><div style="font-size:0.68rem; font-weight:500; color:var(--text-muted);">${escapeHTML(d.shortDate)}</div></th>`).join("")}
+          <th>Pinned</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+      <tfoot>
+        <tr style="background:rgba(241,245,249,0.65); font-size:0.72rem; font-weight:600;">
+          <td class="pregen-emp-col" style="background:rgba(241,245,249,0.85);">Available Staff</td>
+          ${footerAvailHtml}
+          <td>${employees.length} tot</td>
+        </tr>
+      </tfoot>
+    </table>
+  `;
+
+  if (summaryEl) {
+    summaryEl.textContent = `Click any cell to cycle: Auto → OFF → LEAVE → Auto. Locked: ${totalOffPins} OFF, ${totalLeavePins} LEAVE`
+      + (totalDbLeaves > 0 ? ` (${totalDbLeaves} approved DB leave slot(s) shown read-only).` : ".");
+  }
+
+  container.querySelectorAll(".pregen-cell-btn[data-pregen-emp]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const empId = btn.getAttribute("data-pregen-emp");
+      const dt = btn.getAttribute("data-pregen-date");
+      if (!state.pregenPinnedSlots) state.pregenPinnedSlots = {};
+      if (!state.pregenPinnedSlots[empId]) state.pregenPinnedSlots[empId] = {};
+      const cur = state.pregenPinnedSlots[empId][dt] || "AUTO";
+      const next = cur === "AUTO" ? "OFF" : (cur === "OFF" ? "LEAVE" : "AUTO");
+      if (next === "AUTO") {
+        delete state.pregenPinnedSlots[empId][dt];
+        if (Object.keys(state.pregenPinnedSlots[empId]).length === 0) {
+          delete state.pregenPinnedSlots[empId];
+        }
+      } else {
+        state.pregenPinnedSlots[empId][dt] = next;
+      }
+      renderPreGenDummyGrid();
+    });
+  });
+}
+
 function openGenerateRosterModal() {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
   const startInput = document.getElementById("rosterStartDateInput");
-  if (startInput) startInput.value = tomorrow.toISOString().split("T")[0];
+  if (startInput) startInput.value = getNextMondayIso();
   const wdSelect = document.getElementById("rosterWorkingDaysSelect");
   if (wdSelect && !wdSelect.value) wdSelect.value = "6";
+  state.pregenPinnedSlots = {};
+
+  if (!pregenListenersBound) {
+    pregenListenersBound = true;
+    const clearBtn = document.getElementById("pregenClearSelectionsBtn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        state.pregenPinnedSlots = {};
+        renderPreGenDummyGrid();
+      });
+    }
+    if (startInput) {
+      startInput.addEventListener("change", () => {
+        loadPreGenDummyGridData(startInput.value.trim());
+      });
+    }
+  }
+
   openModal("generateRosterModal");
+  loadPreGenDummyGridData(startInput ? startInput.value.trim() : "");
 }
 
 async function handleTriggerGenerateRoster(e) {
   e.preventDefault();
   const rawDate = document.getElementById("rosterStartDateInput").value.trim();
   const workingDays = document.getElementById("rosterWorkingDaysSelect")?.value || "6";
+  const pinnedSlots = normalizePinnedSlotsPayload(state.pregenPinnedSlots);
   const btn = document.getElementById("triggerGenerateBtn");
   const spinner = btn.querySelector(".spinner");
 
@@ -10909,12 +11165,12 @@ async function handleTriggerGenerateRoster(e) {
       btn.disabled = false;
       spinner.classList.add("hidden");
       closeModal("generateRosterModal");
-      openConflictWarningModal(check, formattedDate, workingDays);
+      openConflictWarningModal(check, formattedDate, workingDays, pinnedSlots);
       return;
     }
 
     // Direct generation if no conflict
-    await executeRosterGeneration(formattedDate, workingDays);
+    await executeRosterGeneration(formattedDate, workingDays, pinnedSlots);
   } catch (err) {
     console.error("Roster generation error:", err);
     toast(err.message || "Roster generation failed", "error");
@@ -10923,7 +11179,7 @@ async function handleTriggerGenerateRoster(e) {
   }
 }
 
-function openConflictWarningModal(check, rawDate, workingDays) {
+function openConflictWarningModal(check, rawDate, workingDays, pinnedSlots = null) {
   const info = document.getElementById("conflictModalCycleInfo");
   if (info) {
     info.innerHTML = `Cycle #${check.cycleId}: <strong>${formatDate(check.startDate)}</strong> &rarr; <strong>${formatDate(check.endDate)}</strong> &bull; Mode: <strong>${check.mode || 'MANUAL'}</strong>`;
@@ -10945,7 +11201,7 @@ function openConflictWarningModal(check, rawDate, workingDays) {
       regenBtn.disabled = true;
       try {
         closeModal("conflictWarningModal");
-        await executeRosterGeneration(rawDate, workingDays);
+        await executeRosterGeneration(rawDate, workingDays, pinnedSlots);
       } finally {
         regenBtn.disabled = false;
       }
@@ -10955,7 +11211,7 @@ function openConflictWarningModal(check, rawDate, workingDays) {
   openModal("conflictWarningModal");
 }
 
-async function executeRosterGeneration(rawDate, workingDays) {
+async function executeRosterGeneration(rawDate, workingDays, pinnedSlots = null) {
   if (state.isGeneratingRoster) {
     console.warn("Roster generation already in progress - debouncing request.");
     return;
@@ -10965,6 +11221,8 @@ async function executeRosterGeneration(rawDate, workingDays) {
   const spinner = btn ? btn.querySelector(".spinner") : null;
   const wd = workingDays || document.getElementById("rosterWorkingDaysSelect")?.value || 6;
   const count = document.getElementById("rosterCandidateCountSelect")?.value || 5;
+  const normalizedPins = normalizePinnedSlotsPayload(pinnedSlots !== null ? pinnedSlots : state.pregenPinnedSlots);
+  const hasPins = Object.keys(normalizedPins).length > 0;
 
   try {
     if (btn) btn.disabled = true;
@@ -10978,8 +11236,12 @@ async function executeRosterGeneration(rawDate, workingDays) {
       queryParam += (queryParam ? `&count=${encodeURIComponent(count)}` : `?count=${encodeURIComponent(count)}`);
     }
 
-    // BATCH 94: Multi-candidate generation endpoint
-    const candidates = await apiRequest(`/api/rosters/generate-candidates${queryParam}`, { method: "POST" });
+    // BATCH 94: Multi-candidate generation endpoint (with optional pre-generation locked OFF/LEAVE pins)
+    const reqOptions = { method: "POST" };
+    if (hasPins) {
+      reqOptions.body = { pinnedSlots: normalizedPins };
+    }
+    const candidates = await apiRequest(`/api/rosters/generate-candidates${queryParam}`, reqOptions);
     broadcastDataMutation("ROSTER_GENERATED");
 
     closeModal("generateRosterModal");

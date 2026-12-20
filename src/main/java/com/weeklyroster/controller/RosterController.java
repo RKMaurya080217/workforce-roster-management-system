@@ -4,6 +4,7 @@ import com.weeklyroster.dto.request.RosterOverrideRequest;
 import com.weeklyroster.dto.request.ShiftChangeRequest;
 import com.weeklyroster.dto.response.EmailDeliveryLogResponse;
 import com.weeklyroster.dto.response.RosterAssignmentResponse;
+import com.weeklyroster.dto.request.RosterGenerateRequest;
 import com.weeklyroster.dto.response.RosterCycleResponse;
 import com.weeklyroster.dto.response.RosterFairnessReport;
 import com.weeklyroster.dto.response.ShiftExplanationResponse;
@@ -74,12 +75,14 @@ public class RosterController {
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ResponseEntity<RosterCycleResponse> generate(
             @RequestParam(name = "startDate", required = false) String startDate,
-            @RequestParam(name = "workingDays", required = false, defaultValue = "6") Integer workingDays) {
+            @RequestParam(name = "workingDays", required = false, defaultValue = "6") Integer workingDays,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) RosterGenerateRequest request) {
         java.time.LocalDate defaultMonday = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
                 .with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
         java.time.LocalDate parsedDate = com.weeklyroster.util.DateParser.parse(startDate, defaultMonday);
         int validWorkingDays = (workingDays != null && workingDays == 5) ? 5 : 6;
-        return ResponseEntity.ok(rosterService.generateWeeklyRoster(parsedDate, GenerationMode.MANUAL, validWorkingDays));
+        java.util.Map<Long, java.util.Map<String, String>> pinnedSlots = request != null ? request.pinnedSlots() : null;
+        return ResponseEntity.ok(rosterService.generateWeeklyRoster(parsedDate, GenerationMode.MANUAL, validWorkingDays, pinnedSlots));
     }
 
     public ResponseEntity<RosterCycleResponse> generate(java.time.LocalDate startDate) {
@@ -144,13 +147,15 @@ public class RosterController {
     public ResponseEntity<List<com.weeklyroster.dto.response.RosterCandidateResponse>> generateCandidates(
             @RequestParam(name = "startDate", required = false) String startDate,
             @RequestParam(name = "workingDays", required = false, defaultValue = "6") Integer workingDays,
-            @RequestParam(name = "count", required = false, defaultValue = "5") Integer count) {
+            @RequestParam(name = "count", required = false, defaultValue = "5") Integer count,
+            @org.springframework.web.bind.annotation.RequestBody(required = false) RosterGenerateRequest request) {
         java.time.LocalDate defaultMonday = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
                 .with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
         java.time.LocalDate parsedDate = com.weeklyroster.util.DateParser.parse(startDate, defaultMonday);
         int validWorkingDays = (workingDays != null && workingDays == 5) ? 5 : 6;
         int validCount = (count != null && count >= 3 && count <= 5) ? count : 5;
-        return ResponseEntity.ok(rosterService.generateMultipleCandidates(parsedDate, validWorkingDays, validCount));
+        java.util.Map<Long, java.util.Map<String, String>> pinnedSlots = request != null ? request.pinnedSlots() : null;
+        return ResponseEntity.ok(rosterService.generateMultipleCandidates(parsedDate, validWorkingDays, validCount, pinnedSlots));
     }
 
     @GetMapping(value = "/candidates", produces = MediaType.APPLICATION_JSON_VALUE)
