@@ -9256,59 +9256,27 @@ public int calculateRosterQualityScore(List<RosterAssignment> assignments) {
 	// -------------------------------------------------------------------------
 
 	public LocalDateTime calculateShiftStartDateTime(LocalDate date, Shift shift) {
-		if (date == null || shift == null || shift.getShiftType() == ShiftType.OFF) return null;
-		LocalTime start = shift.getStartTime() != null ? shift.getStartTime() : defaultStartTime(shift.getShiftType());
-		if (start == null) return null;
-		return LocalDateTime.of(date, start);
+		return ShiftTimingCalculator.calculateShiftStartDateTime(date, shift);
 	}
 
 	public LocalDateTime calculateShiftEndDateTime(LocalDate date, Shift shift) {
-		if (date == null || shift == null || shift.getShiftType() == ShiftType.OFF) return null;
-		LocalTime start = shift.getStartTime() != null ? shift.getStartTime() : defaultStartTime(shift.getShiftType());
-		LocalTime end = shift.getEndTime() != null ? shift.getEndTime() : defaultEndTime(shift.getShiftType());
-		if (start == null || end == null) return null;
-		boolean overnight = shift.isOvernight() || end.isBefore(start);
-		return overnight ? LocalDateTime.of(date.plusDays(1), end) : LocalDateTime.of(date, end);
+		return ShiftTimingCalculator.calculateShiftEndDateTime(date, shift);
 	}
 
 	public Duration calculateRestDuration(LocalDate prevDate, Shift prevShift, LocalDate nextDate, Shift nextShift) {
-		if (prevDate == null || prevShift == null || prevShift.getShiftType() == ShiftType.OFF ||
-				nextDate == null || nextShift == null || nextShift.getShiftType() == ShiftType.OFF) {
-			return Duration.ofHours(48); // Full rest
-		}
-		LocalDateTime prevEnd = calculateShiftEndDateTime(prevDate, prevShift);
-		LocalDateTime nextStart = calculateShiftStartDateTime(nextDate, nextShift);
-		if (prevEnd == null || nextStart == null) return Duration.ofHours(48);
-		return Duration.between(prevEnd, nextStart);
+		return ShiftTimingCalculator.calculateRestDuration(prevDate, prevShift, nextDate, nextShift);
 	}
 
 	public boolean hasMinimumRest(LocalDate prevDate, Shift prevShift, LocalDate nextDate, Shift nextShift) {
-		if (prevDate == null || prevShift == null || prevShift.getShiftType() == ShiftType.OFF ||
-				nextDate == null || nextShift == null || nextShift.getShiftType() == ShiftType.OFF) {
-			return true;
-		}
-		Duration rest = calculateRestDuration(prevDate, prevShift, nextDate, nextShift);
-		return !rest.isNegative() && rest.toMinutes() >= (MIN_REST_HOURS * 60);
+		return ShiftTimingCalculator.hasMinimumRest(prevDate, prevShift, nextDate, nextShift);
 	}
 
 	private LocalTime defaultStartTime(ShiftType type) {
-		return switch (type) {
-			case MORNING -> LocalTime.of(7, 0);
-			case GENERAL -> LocalTime.of(9, 30);
-			case EVENING -> LocalTime.of(14, 0);
-			case NIGHT -> LocalTime.of(22, 0);
-			case OFF -> null;
-		};
+		return ShiftTimingCalculator.defaultStartTime(type);
 	}
 
 	private LocalTime defaultEndTime(ShiftType type) {
-		return switch (type) {
-			case MORNING -> LocalTime.of(15, 0);
-			case GENERAL -> LocalTime.of(18, 0);
-			case EVENING -> LocalTime.of(22, 0);
-			case NIGHT -> LocalTime.of(7, 0);
-			case OFF -> null;
-		};
+		return ShiftTimingCalculator.defaultEndTime(type);
 	}
 
 	// -------------------------------------------------------------------------
