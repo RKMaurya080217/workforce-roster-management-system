@@ -48,36 +48,11 @@ echo [INFO] Starting web application on http://localhost:8080 ...
 start /b cmd /c "timeout /t 6 /nobreak >nul & start http://localhost:8080"
 
 :: 5. Launch Application Jar
-if exist "%~dp0WRMS-Client-1.1.4.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.1.4.jar"
-) else if exist "%~dp0WRMS-Client-1.1.3.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.1.3.jar"
-) else if exist "%~dp0WRMS-Client-1.1.2.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.1.2.jar"
-) else if exist "%~dp0WRMS-Client-1.1.1.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.1.1.jar"
-) else if exist "%~dp0WRMS-Client-1.1.0.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.1.0.jar"
-) else if exist "%~dp0WRMS-Client-1.0.9.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.9.jar"
-) else if exist "%~dp0WRMS-Client-1.0.8.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.8.jar"
-) else if exist "%~dp0WRMS-Client-1.0.7.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.7.jar"
-) else if exist "%~dp0WRMS-Client-1.0.6.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.6.jar"
-) else if exist "%~dp0WRMS-Client-1.0.5.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.5.jar"
-) else if exist "%~dp0WRMS-Client-1.0.4.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.4.jar"
-) else if exist "%~dp0WRMS-Client-1.0.3.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.3.jar"
-) else if exist "%~dp0WRMS-Client-1.0.2.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.2.jar"
-) else if exist "%~dp0WRMS-Client-1.0.1.jar" (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.1.jar"
-) else (
-    set "JAR_FILE=%~dp0WRMS-Client-1.0.0.jar"
+set "JAR_FILE=%~dp0WRMS-Client-1.1.4.jar"
+if not exist "!JAR_FILE!" (
+    echo [ERROR] Could not find WRMS-Client-1.1.4.jar in %~dp0
+    pause
+    exit /b 1
 )
 java -Dspring.profiles.active=local -Dfile.encoding=UTF-8 -jar "!JAR_FILE!"
 

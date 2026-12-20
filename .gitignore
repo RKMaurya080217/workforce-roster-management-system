@@ -1,6 +1,9 @@
 /target/
+target/test-wrms*.db*
 .local/
 *.local
+.env
+.env.local
 backups/
 data/*.db
 data/*.db-*
@@ -8,3 +11,9 @@ data/*.bak*
 WRMS-Client-Release/data/*.db
 WRMS-Client-Release/data/*.db-*
 WRMS-Client-Release/logs/*.log
+*.log
+hs_err_pid*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
