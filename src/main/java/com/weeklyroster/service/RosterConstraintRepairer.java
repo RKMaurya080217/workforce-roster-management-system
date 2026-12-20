@@ -69,7 +69,8 @@ final class RosterConstraintRepairer {
             BiPredicate<ApplicablePreference, LocalDate> hasTargetOffShift,
             BiPredicate<Long, LocalDate> isApprovedLeave,
             MaxNightsResolver resolveEffectiveMaxNights,
-            ToIntBiFunction<List<Employee>, LocalDate> computeMaxNightsAllowed
+            ToIntBiFunction<List<Employee>, LocalDate> computeMaxNightsAllowed,
+            BiPredicate<Long, LocalDate> isPinnedSlot
     ) {
     }
 
@@ -1737,9 +1738,10 @@ final class RosterConstraintRepairer {
 			if (offList.size() > targetOffs) {
 				Set<RosterAssignment> keepOffs = new LinkedHashSet<>();
 
-				// Priority 0: Explicit manual assignments or overrides
+				// Priority 0: Explicit manual assignments, overrides, or locked pre-generation pins
 				for (RosterAssignment offA : offList) {
-					if (offA.isManualAssignment() || offA.isOverridden()) {
+					if (offA.isManualAssignment() || offA.isOverridden()
+							|| ctx.isPinnedSlot().test(emp.getId(), offA.getRosterDate())) {
 						keepOffs.add(offA);
 					}
 				}
@@ -1838,6 +1840,10 @@ final class RosterConstraintRepairer {
 
 				List<RosterAssignment> excessOffs = offList.stream().filter(a -> !keepOffs.contains(a)).toList();
 				for (RosterAssignment extraOff : excessOffs) {
+					if (extraOff.isManualAssignment() || extraOff.isOverridden()
+							|| ctx.isPinnedSlot().test(emp.getId(), extraOff.getRosterDate())) {
+						continue;
+					}
 					int checkIdx = list.indexOf(extraOff);
 					RosterAssignment prevCheck = checkIdx > 0 ? list.get(checkIdx - 1) : null;
 					if (prevCheck == null && cycle != null && cycle.getStartDate() != null && extraOff.getRosterDate().equals(cycle.getStartDate())) {
@@ -1846,7 +1852,10 @@ final class RosterConstraintRepairer {
 							prevCheck = prevWorked.get(0);
 						}
 					}
-					if (checkIdx > 0 && prevCheck != null && !prevCheck.isWeeklyOff() && !prevCheck.isOnLeave() && prevCheck.getShift() != null && prevCheck.getShift().getShiftType() == ShiftType.NIGHT) {
+					if (checkIdx > 0 && prevCheck != null && !prevCheck.isWeeklyOff() && !prevCheck.isOnLeave()
+							&& !prevCheck.isManualAssignment() && !prevCheck.isOverridden()
+							&& !ctx.isPinnedSlot().test(emp.getId(), prevCheck.getRosterDate())
+							&& prevCheck.getShift() != null && prevCheck.getShift().getShiftType() == ShiftType.NIGHT) {
 						// When converting an excess post-night off, also convert the preceding night to GENERAL so night->off invariant holds
 						prevCheck.setShift(shifts.get(ShiftType.GENERAL));
 					}
@@ -2416,17 +2425,16 @@ final class RosterConstraintRepairer {
 				RosterAssignment prevCurr = !currInCycle ? null : (i > 0 ? list.get(i - 1) : prevBeforeCycle);
 
 				boolean resolved = false;
-				// Strategy 1: Swap next with another employee on next.getRosterDate()
+				// Strategy 1: Preference-preserving swap of next / curr with another employee
 				if (!next.isManualAssignment() && !next.isOverridden()) {
 					resolved = trySwapRestViolatingAssignment(next, curr, nextNext, assignments, empAssignments,
-							preferencesMap, prevWorkedBeforeMap, allowDownstreamViolation);
+							preferencesMap, prevWorkedBeforeMap, allowDownstreamViolation, false);
 				}
-				// Strategy 2: Swap curr with another employee on curr.getRosterDate()
 				if (!resolved && !allowDownstreamViolation && currInCycle && !curr.isManualAssignment() && !curr.isOverridden()) {
 					resolved = trySwapRestViolatingAssignment(curr, prevCurr, next, assignments, empAssignments,
-							preferencesMap, prevWorkedBeforeMap, false);
+							preferencesMap, prevWorkedBeforeMap, false, false);
 				}
-				// Strategy 3: Direct reassignment when current/next shift has surplus coverage
+				// Strategy 2: Direct reassignment when current/next shift has surplus coverage (avoids displacing teammates)
 				if (!resolved && !allowDownstreamViolation && currInCycle && !curr.isManualAssignment() && !curr.isOverridden()) {
 					resolved = tryDirectRestReassignment(curr, prevCurr, next, assignments, shifts, preferencesMap,
 							List.of(ShiftType.GENERAL, ShiftType.MORNING, ShiftType.EVENING), false);
@@ -2435,7 +2443,7 @@ final class RosterConstraintRepairer {
 					resolved = tryDirectRestReassignment(next, curr, nextNext, assignments, shifts, preferencesMap,
 							List.of(ShiftType.EVENING, ShiftType.GENERAL, ShiftType.MORNING), allowDownstreamViolation);
 				}
-				// Strategy 4: Donor-backed shift move when next's (or curr's) current shift is at minimum required coverage
+				// Strategy 3: Donor-backed shift move when next's (or curr's) current shift is at minimum required coverage
 				if (!resolved && !next.isManualAssignment() && !next.isOverridden()) {
 					resolved = tryDonorBackedRestReassignment(next, curr, nextNext, assignments, empAssignments,
 							shifts, preferencesMap, prevWorkedBeforeMap, allowDownstreamViolation);
@@ -2443,6 +2451,15 @@ final class RosterConstraintRepairer {
 				if (!resolved && !allowDownstreamViolation && currInCycle && !curr.isManualAssignment() && !curr.isOverridden()) {
 					resolved = tryDonorBackedRestReassignment(curr, prevCurr, next, assignments, empAssignments,
 							shifts, preferencesMap, prevWorkedBeforeMap, false);
+				}
+				// Strategy 4: Fallback swap allowing preference override only if Strategies 1-3 cannot resolve the 12h rest conflict
+				if (!resolved && !next.isManualAssignment() && !next.isOverridden()) {
+					resolved = trySwapRestViolatingAssignment(next, curr, nextNext, assignments, empAssignments,
+							preferencesMap, prevWorkedBeforeMap, allowDownstreamViolation, true);
+				}
+				if (!resolved && !allowDownstreamViolation && currInCycle && !curr.isManualAssignment() && !curr.isOverridden()) {
+					resolved = trySwapRestViolatingAssignment(curr, prevCurr, next, assignments, empAssignments,
+							preferencesMap, prevWorkedBeforeMap, false, true);
 				}
 
 				if (resolved) {
@@ -2459,13 +2476,14 @@ final class RosterConstraintRepairer {
 	private boolean trySwapRestViolatingAssignment(RosterAssignment target, RosterAssignment tPrev, RosterAssignment tNext,
 			List<RosterAssignment> assignments, Map<Long, List<RosterAssignment>> empAssignments,
 			Map<Long, ApplicablePreference> preferencesMap, Map<Long, RosterAssignment> prevWorkedBeforeMap,
-			boolean allowTargetNextViolation) {
+			boolean allowTargetNextViolation, boolean allowPreferenceOverride) {
 		Employee emp = target.getEmployee();
 		LocalDate targetDate = target.getRosterDate();
 		ShiftType targetShiftType = target.getShift().getShiftType();
 		ApplicablePreference empPref = preferencesMap.getOrDefault(emp.getId(), ApplicablePreference.none(emp.getId()));
 
-		for (int prefPass = 0; prefPass < 2; prefPass++) {
+		int prefPass = allowPreferenceOverride ? 1 : 0;
+		{
 		for (RosterAssignment other : assignments) {
 			if (!other.getRosterDate().equals(targetDate) || other.getEmployee().getId().equals(emp.getId())) continue;
 			if (!isWorkingShiftAssignment(other) || other.isManualAssignment() || other.isOverridden()) continue;
@@ -2677,7 +2695,10 @@ final class RosterConstraintRepairer {
 				}
 			}
 			long actualOffs = list.stream().filter(RosterAssignment::isWeeklyOff).count();
-			if (actualOffs != targetOffs) {
+			long pinnedOffs = list.stream()
+					.filter(a -> a.isWeeklyOff() && ctx.isPinnedSlot().test(emp.getId(), a.getRosterDate()))
+					.count();
+			if (actualOffs < targetOffs || (actualOffs > targetOffs && actualOffs > pinnedOffs)) {
 				violations.add(emp);
 			}
 		}

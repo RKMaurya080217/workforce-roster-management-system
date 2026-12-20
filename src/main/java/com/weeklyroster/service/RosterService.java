@@ -159,6 +159,163 @@ public class RosterService {
 
 	private final ThreadLocal<Map<ShiftType, Shift>> activeShiftLookupCache = new ThreadLocal<>();
 	private final ThreadLocal<SolverReadCache> solverReadCache = new ThreadLocal<>();
+	private final ThreadLocal<Map<Long, Map<LocalDate, String>>> activePinnedSlots = new ThreadLocal<>();
+
+	private String getPinnedSlot(Long empId, LocalDate date) {
+		if (empId == null || date == null) return null;
+		Map<Long, Map<LocalDate, String>> map = activePinnedSlots.get();
+		if (map == null || map.isEmpty()) return null;
+		Map<LocalDate, String> empMap = map.get(empId);
+		return empMap != null ? empMap.get(date) : null;
+	}
+
+	private boolean isPinnedSlot(Long empId, LocalDate date) {
+		return getPinnedSlot(empId, date) != null;
+	}
+
+	private boolean isPinnedOff(Long empId, LocalDate date) {
+		return "OFF".equals(getPinnedSlot(empId, date));
+	}
+
+	private boolean isPinnedLeave(Long empId, LocalDate date) {
+		return "LEAVE".equals(getPinnedSlot(empId, date));
+	}
+
+	private boolean hasPinnedOffBefore(Long empId, LocalDate date) {
+		if (empId == null || date == null) return false;
+		Map<Long, Map<LocalDate, String>> map = activePinnedSlots.get();
+		if (map == null || map.isEmpty()) return false;
+		Map<LocalDate, String> empMap = map.get(empId);
+		if (empMap == null || empMap.isEmpty()) return false;
+		return empMap.entrySet().stream()
+				.anyMatch(e -> "OFF".equals(e.getValue()) && e.getKey().isBefore(date));
+	}
+
+	private Map<Long, Map<LocalDate, String>> validateAndNormalizePinnedSlots(
+			Map<Long, Map<String, String>> rawPinnedSlots,
+			List<Employee> employees,
+			LocalDate startDate,
+			LocalDate endDate,
+			Map<ShiftType, Shift> shifts) {
+		if (rawPinnedSlots == null || rawPinnedSlots.isEmpty()) {
+			return Collections.emptyMap();
+		}
+		Set<Long> activeEmpIds = employees.stream()
+				.filter(e -> e.getId() != null)
+				.map(Employee::getId)
+				.collect(Collectors.toSet());
+
+		Map<Long, Map<LocalDate, String>> normalized = new LinkedHashMap<>();
+		for (Map.Entry<Long, Map<String, String>> empEntry : rawPinnedSlots.entrySet()) {
+			Long empId = empEntry.getKey();
+			if (empId == null || empEntry.getValue() == null || !activeEmpIds.contains(empId)) {
+				continue;
+			}
+			for (Map.Entry<String, String> dateEntry : empEntry.getValue().entrySet()) {
+				String rawDate = dateEntry.getKey();
+				String rawStatus = dateEntry.getValue();
+				if (rawDate == null || rawDate.isBlank() || rawStatus == null || rawStatus.isBlank()) {
+					continue;
+				}
+				String status = rawStatus.trim().toUpperCase(java.util.Locale.ROOT);
+				if ("AUTO".equals(status)) {
+					continue;
+				}
+				if (!"OFF".equals(status) && !"LEAVE".equals(status)) {
+					throw new BusinessException("CRITICAL CONFLICT: Invalid pre-generation slot value '" + rawStatus
+							+ "' for employee " + empId + " on " + rawDate + ". Allowed values are OFF or LEAVE.");
+				}
+				LocalDate date;
+				try {
+					date = LocalDate.parse(rawDate.trim());
+				} catch (Exception ex) {
+					throw new BusinessException("CRITICAL CONFLICT: Invalid pre-generation date '" + rawDate + "'. Expected YYYY-MM-DD.");
+				}
+				if (startDate != null && date.isBefore(startDate)) continue;
+				if (endDate != null && date.isAfter(endDate)) continue;
+				normalized.computeIfAbsent(empId, k -> new LinkedHashMap<>()).put(date, status);
+			}
+		}
+
+		if (normalized.isEmpty()) {
+			return Collections.emptyMap();
+		}
+
+		// Feasibility check: never silently override Admin's locked OFF/LEAVE pins when coverage becomes impossible
+		int activeWorkingShifts = (int) shifts.entrySet().stream()
+				.filter(entry -> entry.getKey() != ShiftType.OFF && entry.getValue() != null && entry.getValue().isActive())
+				.count();
+		int minMaleRequired = 0;
+		if (shifts.get(ShiftType.EVENING) != null && shifts.get(ShiftType.EVENING).isActive()) minMaleRequired++;
+		if (shifts.get(ShiftType.NIGHT) != null && shifts.get(ShiftType.NIGHT).isActive()) minMaleRequired++;
+
+		for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
+			final LocalDate day = d;
+			boolean hasAnyPinOnDay = normalized.values().stream().anyMatch(m -> m.containsKey(day));
+			if (!hasAnyPinOnDay) continue;
+
+			int availableCount = 0;
+			int availableMales = 0;
+			for (Employee emp : employees) {
+				if (!emp.isEligibleForDate(day)) continue;
+				Map<LocalDate, String> empPins = normalized.get(emp.getId());
+				if (empPins != null && empPins.containsKey(day)) continue;
+				if (isDbApprovedLeave(emp.getId(), day)) continue;
+				availableCount++;
+				if (emp.getGender() == Gender.MALE) {
+					availableMales++;
+				}
+			}
+			int requiredStaff = isWeekend(day) ? Math.min(3, activeWorkingShifts) : activeWorkingShifts;
+			if (availableCount < requiredStaff || availableMales < minMaleRequired) {
+				throw new BusinessException("CRITICAL CONFLICT: Pre-selected OFF/LEAVE on " + day
+						+ " leaves only " + availableCount + " available staff (" + availableMales + " male) — cannot cover mandatory shifts (need at least "
+						+ requiredStaff + " staff and " + minMaleRequired + " male) without overriding your locked selections.");
+			}
+		}
+		return normalized;
+	}
+
+	private void reapplyPinnedSlots(List<RosterAssignment> assignments,
+			Map<Long, Map<LocalDate, String>> pinnedSlots, Map<ShiftType, Shift> shifts) {
+		if (assignments == null || pinnedSlots == null || pinnedSlots.isEmpty()) return;
+		Shift offShift = shifts.get(ShiftType.OFF);
+		for (RosterAssignment a : assignments) {
+			if (a.getEmployee() == null || a.getRosterDate() == null) continue;
+			Map<LocalDate, String> empPins = pinnedSlots.get(a.getEmployee().getId());
+			if (empPins == null) continue;
+			String status = empPins.get(a.getRosterDate());
+			if ("LEAVE".equals(status)) {
+				a.setOnLeave(true);
+				a.setWeeklyOff(false);
+				a.setShift(offShift);
+				a.setManualAssignment(true);
+				a.setOverridden(true);
+				a.setAssignmentSource("PREGEN_LEAVE");
+				a.setAssignmentReason("Locked Pre-Generation LEAVE");
+			} else if ("OFF".equals(status)) {
+				a.setWeeklyOff(true);
+				a.setOnLeave(false);
+				a.setShift(offShift);
+				a.setManualAssignment(true);
+				a.setOverridden(true);
+				a.setAssignmentSource("PREGEN_OFF");
+				a.setAssignmentReason("Locked Pre-Generation Weekly OFF");
+			}
+		}
+	}
+
+	private boolean isDbApprovedLeave(Long employeeId, LocalDate date) {
+		if (leaveRepository == null || employeeId == null || date == null) return false;
+		SolverReadCache cache = solverReadCache.get();
+		if (cache == null) {
+			return leaveRepository.existsByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+					employeeId, LeaveStatus.APPROVED, date, date);
+		}
+		return cache.approvedLeaves.computeIfAbsent(employeeId + "_" + date,
+				k -> leaveRepository.existsByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+						employeeId, LeaveStatus.APPROVED, date, date));
+	}
 
 	private List<RosterAssignment> getTop30Cached(Long empId) {
 		if (assignmentRepository == null || empId == null) return Collections.emptyList();
@@ -328,6 +485,11 @@ public class RosterService {
 	}
 
 	public RosterCycleResponse generateWeeklyRoster(LocalDate startDate, GenerationMode mode, int workingDays) {
+		return generateWeeklyRoster(startDate, mode, workingDays, null);
+	}
+
+	public RosterCycleResponse generateWeeklyRoster(LocalDate startDate, GenerationMode mode, int workingDays,
+			Map<Long, Map<String, String>> pinnedSlots) {
 		int validWorkingDays = (workingDays == 5) ? 5 : 6;
 		if (startDate == null) {
 			startDate = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
@@ -337,9 +499,10 @@ public class RosterService {
 			throw new BusinessException("Roster cycle start date must be a Monday (received: " + startDate.getDayOfWeek() + " " + startDate + ")");
 		}
 		final LocalDate targetMonday = startDate;
+		boolean hasPinned = pinnedSlots != null && !pinnedSlots.isEmpty();
 
-		// De-duplicate concurrent generation requests for the exact same week
-		java.util.concurrent.CompletableFuture<RosterCycleResponse> future = inFlightGenerations.get(targetMonday);
+		// De-duplicate concurrent generation requests for the exact same week (skip dedup when custom pinned slots are supplied)
+		java.util.concurrent.CompletableFuture<RosterCycleResponse> future = hasPinned ? null : inFlightGenerations.get(targetMonday);
 		if (future != null) {
 			log.info("[RosterService] Deduplicating concurrent roster generation request for {}", targetMonday);
 			try {
@@ -350,7 +513,7 @@ public class RosterService {
 		}
 
 		java.util.concurrent.CompletableFuture<RosterCycleResponse> myFuture = new java.util.concurrent.CompletableFuture<>();
-		java.util.concurrent.CompletableFuture<RosterCycleResponse> existing = inFlightGenerations.putIfAbsent(targetMonday, myFuture);
+		java.util.concurrent.CompletableFuture<RosterCycleResponse> existing = hasPinned ? null : inFlightGenerations.putIfAbsent(targetMonday, myFuture);
 		if (existing != null) {
 			try {
 				return existing.get(60, java.util.concurrent.TimeUnit.SECONDS);
@@ -361,8 +524,8 @@ public class RosterService {
 
 		try {
 			RosterCycleResponse res = (databaseWriteCoordinator != null)
-					? databaseWriteCoordinator.executeTransactionalWrite(() -> doGenerateWeeklyRoster(targetMonday, mode, validWorkingDays))
-					: doGenerateWeeklyRoster(targetMonday, mode, validWorkingDays);
+					? databaseWriteCoordinator.executeTransactionalWrite(() -> doGenerateWeeklyRoster(targetMonday, mode, validWorkingDays, pinnedSlots))
+					: doGenerateWeeklyRoster(targetMonday, mode, validWorkingDays, pinnedSlots);
 			myFuture.complete(res);
 			return res;
 		} catch (Throwable t) {
@@ -371,12 +534,20 @@ public class RosterService {
 			if (t instanceof Error) throw (Error) t;
 			throw new RuntimeException(t);
 		} finally {
-			inFlightGenerations.remove(targetMonday, myFuture);
+			if (!hasPinned) {
+				inFlightGenerations.remove(targetMonday, myFuture);
+			}
 		}
 	}
 
 	@Transactional
 	public RosterCycleResponse doGenerateWeeklyRoster(LocalDate startDate, GenerationMode mode, int workingDays) {
+		return doGenerateWeeklyRoster(startDate, mode, workingDays, null);
+	}
+
+	@Transactional
+	public RosterCycleResponse doGenerateWeeklyRoster(LocalDate startDate, GenerationMode mode, int workingDays,
+			Map<Long, Map<String, String>> rawPinnedSlots) {
 		int validWorkingDays = (workingDays == 5) ? 5 : 6;
 		if (startDate == null) {
 			startDate = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
@@ -392,6 +563,14 @@ public class RosterService {
 		}
 
 		Map<ShiftType, Shift> shifts = activeShiftMap();
+		Map<Long, Map<LocalDate, String>> pinnedSlots = validateAndNormalizePinnedSlots(rawPinnedSlots, employees, startDate, endDate, shifts);
+		Map<Long, Map<LocalDate, String>> previousPinnedSlots = activePinnedSlots.get();
+		if (!pinnedSlots.isEmpty()) {
+			activePinnedSlots.set(pinnedSlots);
+		} else {
+			activePinnedSlots.remove();
+		}
+		try {
 
 		int minActiveWorkingShifts = (int) shifts.entrySet().stream()
 				.filter(entry -> entry.getKey() != ShiftType.OFF && entry.getValue().isActive())
@@ -419,7 +598,8 @@ public class RosterService {
 		}
 		Map<String, RosterOverride> priorOverrideMap = new HashMap<>();
 		for (RosterOverride ro : priorOverrides) {
-			if (ro.getAssignment() != null && ro.getAssignment().getEmployee() != null && ro.getAssignment().getRosterDate() != null) {
+			if (ro.getAssignment() != null && ro.getAssignment().getEmployee() != null && ro.getAssignment().getRosterDate() != null
+					&& !isPinnedSlot(ro.getAssignment().getEmployee().getId(), ro.getAssignment().getRosterDate())) {
 				String key = ro.getAssignment().getEmployee().getId() + "_" + ro.getAssignment().getRosterDate();
 				priorOverrideMap.put(key, ro);
 			}
@@ -430,7 +610,8 @@ public class RosterService {
 		for (RosterCycle existing : preScanOverlapping) {
 			List<RosterAssignment> existingAssignments = assignmentRepository.findByCycleId(existing.getId());
 			for (RosterAssignment ea : existingAssignments) {
-				if (ea.isManualAssignment() || ea.isOverridden()) {
+				if ((ea.isManualAssignment() || ea.isOverridden())
+						&& !isPinnedSlot(ea.getEmployee().getId(), ea.getRosterDate())) {
 					String key = ea.getEmployee().getId() + "_" + ea.getRosterDate();
 					priorManualAssignments.put(key, ea);
 				}
@@ -712,10 +893,12 @@ public class RosterService {
 			}
 
 			enforceAndRepairExactWeeklyOff(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays);
+			reapplyPinnedSlots(candidateAssignments, pinnedSlots, shifts);
 			repairRestIntervalViolations(candidateAssignments, employees, shifts, preferencesMap);
 
 		// Final hard-check pass inside candidate attempt: verify required weekly OFFs before scoring/returning
 		verifyAndRepairMandatoryWeeklyOffs(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays, "generateCandidateAttempt");
+		reapplyPinnedSlots(candidateAssignments, pinnedSlots, shifts);
 
 			for (RosterAssignment a : candidateAssignments) {
 				ApplicablePreference pref = preferencesMap.getOrDefault(a.getEmployee().getId(), ApplicablePreference.none(a.getEmployee().getId()));
@@ -935,10 +1118,12 @@ public class RosterService {
 		}
 
 		// Ensure rest intervals are repaired after final manual assignment re-enforcement (repair strictly skips manual/overridden rows)
+		reapplyPinnedSlots(generated, pinnedSlots, shifts);
 		repairRestIntervalViolations(generated, employees, shifts, preferencesMap);
 
 		// Final hard-check pass: verify every active non-leave employee has their required weekly OFF count
 		verifyAndRepairMandatoryWeeklyOffs(cycle, generated, employees, shifts, maxNightsAllowed, bestWeeklyOffs, preferencesMap, validWorkingDays, "doGenerateWeeklyRoster");
+		reapplyPinnedSlots(generated, pinnedSlots, shifts);
 
 		for (RosterAssignment a : generated) {
 			ApplicablePreference pref = preferencesMap.getOrDefault(a.getEmployee().getId(), ApplicablePreference.none(a.getEmployee().getId()));
@@ -1012,6 +1197,13 @@ public class RosterService {
 		CoverageReportResponse coverageReport = calculateCoverageReport(cycle, generated);
 
 		return toCycleResponse(cycle, generated, coverageReport, currentValidation != null ? currentValidation : bestValidation);
+		} finally {
+			if (previousPinnedSlots != null) {
+				activePinnedSlots.set(previousPinnedSlots);
+			} else {
+				activePinnedSlots.remove();
+			}
+		}
 	}
 
 
@@ -3583,7 +3775,8 @@ public class RosterService {
 		Employee plannedNightEmp = null;
 		if (plannedNightEmpId != null) {
 			for (Employee emp : employees) {
-				if (emp.getId().equals(plannedNightEmpId) && emp.isEligibleForDate(date) && !isApprovedLeave(emp.getId(), date)) {
+				if (emp.getId().equals(plannedNightEmpId) && emp.isEligibleForDate(date)
+						&& !isApprovedLeave(emp.getId(), date) && !isPinnedOff(emp.getId(), date)) {
 					plannedNightEmp = emp;
 					break;
 				}
@@ -3592,10 +3785,12 @@ public class RosterService {
 
 		for (Employee employee : employees) {
 			if (!employee.isEligibleForDate(date)) continue;
-			boolean onLeave = isApprovedLeave(employee.getId(), date);
+			boolean pinnedLeave = isPinnedLeave(employee.getId(), date);
+			boolean pinnedOff = !pinnedLeave && isPinnedOff(employee.getId(), date);
+			boolean onLeave = pinnedLeave || isApprovedLeave(employee.getId(), date);
 			Set<LocalDate> scheduledOffs = weeklyOffs != null ? weeklyOffs.get(employee.getId()) : null;
 			int taken = offTakenCount != null ? offTakenCount.getOrDefault(employee.getId(), 0) : 0;
-			boolean weeklyOff = !onLeave && scheduledOffs != null && scheduledOffs.contains(date) && taken < maxWeeklyOffsForEmp;
+			boolean weeklyOff = !onLeave && (pinnedOff || (scheduledOffs != null && scheduledOffs.contains(date) && taken < maxWeeklyOffsForEmp));
 
 			Shift prevS = lastShiftMap.get(employee.getId());
 			LocalDate prevD = lastShiftDateMap.get(employee.getId());
@@ -3626,15 +3821,32 @@ public class RosterService {
 			if (plannedNightEmp != null && employee.getId().equals(plannedNightEmp.getId())) {
 				weeklyOff = false; // Planned for night shift today
 			}
+			if (pinnedOff) {
+				weeklyOff = true; // Locked Pre-Generation OFF always wins
+			}
 
 			if (onLeave) {
-				dayAssignments.add(newAssignment(cycle, employee, shifts.get(ShiftType.OFF), date, false, true));
+				RosterAssignment leaveA = newAssignment(cycle, employee, shifts.get(ShiftType.OFF), date, false, true);
+				if (pinnedLeave) {
+					leaveA.setManualAssignment(true);
+					leaveA.setOverridden(true);
+					leaveA.setAssignmentSource("PREGEN_LEAVE");
+					leaveA.setAssignmentReason("Locked Pre-Generation LEAVE");
+				}
+				dayAssignments.add(leaveA);
 				plannedOffOrLeave++;
 			} else if (weeklyOff) {
 				if (offTakenCount != null) {
 					offTakenCount.put(employee.getId(), taken + 1);
 				}
-				dayAssignments.add(newAssignment(cycle, employee, shifts.get(ShiftType.OFF), date, true, false));
+				RosterAssignment offA = newAssignment(cycle, employee, shifts.get(ShiftType.OFF), date, true, false);
+				if (pinnedOff) {
+					offA.setManualAssignment(true);
+					offA.setOverridden(true);
+					offA.setAssignmentSource("PREGEN_OFF");
+					offA.setAssignmentReason("Locked Pre-Generation Weekly OFF");
+				}
+				dayAssignments.add(offA);
 				plannedOffOrLeave++;
 			} else if (plannedNightEmp != null && employee.getId().equals(plannedNightEmp.getId())) {
 				// Planned Night worker will be committed directly below
@@ -4031,6 +4243,46 @@ public class RosterService {
 						}
 					}
 				}
+			}
+		}
+
+		// Honor explicit APPROVED shift preferences when a surplus slot forced an employee onto an unpreferred shift
+		// while their preferred shift still has headroom (e.g. EVENING maxCap=2 when another teammate had to take EVENING for 12h rest).
+		for (RosterAssignment assignment : dayAssignments) {
+			if (assignment.isWeeklyOff() || assignment.isOnLeave() || assignment.isManualAssignment() || assignment.isOverridden()
+					|| assignment.getShift() == null) {
+				continue;
+			}
+			Employee emp = assignment.getEmployee();
+			ShiftType currentType = assignment.getShift().getShiftType();
+			if (currentType == ShiftType.OFF || currentType == ShiftType.NIGHT) continue;
+			ApplicablePreference pref = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+			if (preferredShiftSelectionTier(pref, currentType, date) < 3) continue;
+			if (emp.isDevelopmentTeam() && !isWeekend(date)) continue;
+
+			int minKeep = (currentType == ShiftType.MORNING) ? getRequiredMorningMin(date)
+					: (currentType == ShiftType.EVENING ? 1 : 2);
+			if (actualAssignedCounts.getOrDefault(currentType, 0) <= minKeep) continue;
+
+			List<ShiftType> preferredOrder = (pref.preferredShiftOrder() != null && !pref.preferredShiftOrder().isEmpty())
+					? pref.preferredShiftOrder()
+					: new ArrayList<>(pref.preferredShifts());
+			for (ShiftType targetType : preferredOrder) {
+				if (targetType == ShiftType.OFF || targetType == ShiftType.NIGHT || targetType == currentType) continue;
+				if (!isEligible(emp, targetType, pref, date)) continue;
+				if (!hasMinimumRest(lastShiftDateMap.get(emp.getId()), lastShiftMap.get(emp.getId()), date, shifts.get(targetType))) continue;
+				int maxCap = (targetType == ShiftType.GENERAL) ? Math.max(4, shifts.get(targetType).getCapacity())
+						: Math.max(2, shifts.get(targetType).getCapacity());
+				if (actualAssignedCounts.getOrDefault(targetType, 0) >= maxCap) continue;
+
+				assignment.setShift(shifts.get(targetType));
+				actualAssignedCounts.put(currentType, actualAssignedCounts.get(currentType) - 1);
+				actualAssignedCounts.put(targetType, actualAssignedCounts.get(targetType) + 1);
+				if (shiftCountsMap != null && shiftCountsMap.get(emp.getId()) != null) {
+					shiftCountsMap.get(emp.getId()).compute(currentType, (k, v) -> v == null || v <= 1 ? 0 : v - 1);
+					shiftCountsMap.get(emp.getId()).compute(targetType, (k, v) -> v == null ? 1 : v + 1);
+				}
+				break;
 			}
 		}
 
@@ -4648,6 +4900,7 @@ public class RosterService {
 		java.util.function.BiPredicate<Employee, LocalDate> canWorkNightOnDate = (emp, date) -> {
 			if (!emp.isEligibleForDate(date)) return false;
 			if (isApprovedLeave(emp.getId(), date)) return false;
+			if (isPinnedOff(emp.getId(), date) || hasPinnedOffBefore(emp.getId(), date)) return false;
 			ApplicablePreference p = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
 			if (p != null) {
 				ShiftType target = p.getTargetShiftForDate(date);
@@ -5196,6 +5449,23 @@ public class RosterService {
 							workedSundayNightBefore.add(m.getId());
 						} else if (lastA.getShift().getShiftType() == ShiftType.EVENING && m.isDevelopmentTeam()) {
 							workedSundayEveningRestricted.add(m.getId());
+						}
+					}
+				}
+			}
+		}
+
+		// Priority Step -1: Pre-reserve locked Pre-Generation OFF slots before all automatic off-planning
+		for (Employee emp : employees) {
+			for (int d = 0; d < 7; d++) {
+				LocalDate cand = startDate.plusDays(d);
+				if (isPinnedOff(emp.getId(), cand) && !isApprovedLeave(emp.getId(), cand)) {
+					Set<LocalDate> empOffs = result.computeIfAbsent(emp.getId(), k -> new LinkedHashSet<>());
+					if (!empOffs.contains(cand)) {
+						empOffs.add(cand);
+						offCounts.put(cand, offCounts.getOrDefault(cand, 0) + 1);
+						if (emp.getGender() == Gender.MALE && !emp.isDevelopmentTeam()) {
+							maleOffCounts.put(cand, maleOffCounts.getOrDefault(cand, 0) + 1);
 						}
 					}
 				}
@@ -5993,7 +6263,8 @@ public class RosterService {
 				this::hasTargetOffShift,
 				this::isApprovedLeave,
 				this::resolveEffectiveMaxNights,
-				this::computeMaxNightsAllowed
+				this::computeMaxNightsAllowed,
+				this::isPinnedSlot
 		));
 	}
 
@@ -6289,15 +6560,8 @@ public class RosterService {
 	}
 
 	private boolean isApprovedLeave(Long employeeId, LocalDate date) {
-		if (leaveRepository == null || employeeId == null || date == null) return false;
-		SolverReadCache cache = solverReadCache.get();
-		if (cache == null) {
-			return leaveRepository.existsByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-					employeeId, LeaveStatus.APPROVED, date, date);
-		}
-		return cache.approvedLeaves.computeIfAbsent(employeeId + "_" + date,
-				k -> leaveRepository.existsByEmployeeIdAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-						employeeId, LeaveStatus.APPROVED, date, date));
+		if (isPinnedLeave(employeeId, date)) return true;
+		return isDbApprovedLeave(employeeId, date);
 	}
 
 	private boolean hasApprovedLeaveInCycle(Long employeeId, LocalDate startDate, LocalDate endDate) {
@@ -7339,6 +7603,7 @@ public class RosterService {
 
 		// Final hard-check pass inside candidate attempt: verify required weekly OFFs before scoring/returning
 		verifyAndRepairMandatoryWeeklyOffs(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays, "generateCandidateAttempt");
+		reapplyPinnedSlots(candidateAssignments, activePinnedSlots.get(), shifts);
 
 		for (RosterAssignment a : candidateAssignments) {
 			ApplicablePreference pref = preferencesMap.getOrDefault(a.getEmployee().getId(), ApplicablePreference.none(a.getEmployee().getId()));
@@ -7380,6 +7645,13 @@ public class RosterService {
 	@Transactional
 	public List<com.weeklyroster.dto.response.RosterCandidateResponse> generateMultipleCandidates(
 			LocalDate startDate, int workingDays, int count) {
+		return generateMultipleCandidates(startDate, workingDays, count, null);
+	}
+
+	@Transactional
+	public List<com.weeklyroster.dto.response.RosterCandidateResponse> generateMultipleCandidates(
+			LocalDate startDate, int workingDays, int count,
+			Map<Long, Map<String, String>> pinnedSlots) {
 		int validWorkingDays = (workingDays == 5) ? 5 : 6;
 		int targetCount = Math.max(3, Math.min(5, count));
 
@@ -7391,9 +7663,10 @@ public class RosterService {
 			startDate = startDate.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
 		}
 		final LocalDate targetMonday = startDate;
+		boolean hasPinned = pinnedSlots != null && !pinnedSlots.isEmpty();
 
 		// De-duplicate concurrent candidate generation requests for the exact same week
-		java.util.concurrent.CompletableFuture<List<com.weeklyroster.dto.response.RosterCandidateResponse>> future = inFlightCandidates.get(targetMonday);
+		java.util.concurrent.CompletableFuture<List<com.weeklyroster.dto.response.RosterCandidateResponse>> future = hasPinned ? null : inFlightCandidates.get(targetMonday);
 		if (future != null) {
 			log.info("[RosterService] Deduplicating concurrent candidate generation request for {}", targetMonday);
 			try {
@@ -7404,7 +7677,7 @@ public class RosterService {
 		}
 
 		java.util.concurrent.CompletableFuture<List<com.weeklyroster.dto.response.RosterCandidateResponse>> myFuture = new java.util.concurrent.CompletableFuture<>();
-		java.util.concurrent.CompletableFuture<List<com.weeklyroster.dto.response.RosterCandidateResponse>> existing = inFlightCandidates.putIfAbsent(targetMonday, myFuture);
+		java.util.concurrent.CompletableFuture<List<com.weeklyroster.dto.response.RosterCandidateResponse>> existing = hasPinned ? null : inFlightCandidates.putIfAbsent(targetMonday, myFuture);
 		if (existing != null) {
 			try {
 				return existing.get(60, java.util.concurrent.TimeUnit.SECONDS);
@@ -7415,8 +7688,8 @@ public class RosterService {
 
 		try {
 			List<com.weeklyroster.dto.response.RosterCandidateResponse> res = (databaseWriteCoordinator != null)
-					? databaseWriteCoordinator.executeWrite(() -> doGenerateMultipleCandidates(targetMonday, validWorkingDays, targetCount))
-					: doGenerateMultipleCandidates(targetMonday, validWorkingDays, targetCount);
+					? databaseWriteCoordinator.executeWrite(() -> doGenerateMultipleCandidates(targetMonday, validWorkingDays, targetCount, pinnedSlots))
+					: doGenerateMultipleCandidates(targetMonday, validWorkingDays, targetCount, pinnedSlots);
 			myFuture.complete(res);
 			return res;
 		} catch (Throwable t) {
@@ -7425,13 +7698,22 @@ public class RosterService {
 			if (t instanceof Error) throw (Error) t;
 			throw new RuntimeException(t);
 		} finally {
-			inFlightCandidates.remove(targetMonday, myFuture);
+			if (!hasPinned) {
+				inFlightCandidates.remove(targetMonday, myFuture);
+			}
 		}
 	}
 
 	@Transactional
 	public List<com.weeklyroster.dto.response.RosterCandidateResponse> doGenerateMultipleCandidates(
 			LocalDate startDate, int workingDays, int count) {
+		return doGenerateMultipleCandidates(startDate, workingDays, count, null);
+	}
+
+	@Transactional
+	public List<com.weeklyroster.dto.response.RosterCandidateResponse> doGenerateMultipleCandidates(
+			LocalDate startDate, int workingDays, int count,
+			Map<Long, Map<String, String>> rawPinnedSlots) {
 
 		int validWorkingDays = (workingDays == 5) ? 5 : 6;
 		int targetCount = Math.max(3, Math.min(5, count));
@@ -7450,6 +7732,14 @@ public class RosterService {
 			throw new BusinessException("No active employees available to generate roster candidates");
 		}
 		Map<ShiftType, Shift> shifts = activeShiftMap();
+		Map<Long, Map<LocalDate, String>> pinnedSlots = validateAndNormalizePinnedSlots(rawPinnedSlots, employees, startDate, endDate, shifts);
+		Map<Long, Map<LocalDate, String>> previousPinnedSlots = activePinnedSlots.get();
+		if (!pinnedSlots.isEmpty()) {
+			activePinnedSlots.set(pinnedSlots);
+		} else {
+			activePinnedSlots.remove();
+		}
+		try {
 		int maxNightsAllowed = computeMaxNightsAllowed(employees, startDate);
 
 		Map<String, RosterOverride> priorOverrideMap = new HashMap<>();
@@ -7457,7 +7747,8 @@ public class RosterService {
 			try {
 				List<RosterOverride> pos = overrideRepository.findByDateRange(startDate, endDate);
 				for (RosterOverride ro : pos) {
-					if (ro.getAssignment() != null && ro.getAssignment().getEmployee() != null && ro.getAssignment().getRosterDate() != null) {
+					if (ro.getAssignment() != null && ro.getAssignment().getEmployee() != null && ro.getAssignment().getRosterDate() != null
+							&& !isPinnedSlot(ro.getAssignment().getEmployee().getId(), ro.getAssignment().getRosterDate())) {
 						priorOverrideMap.put(ro.getAssignment().getEmployee().getId() + "_" + ro.getAssignment().getRosterDate(), ro);
 					}
 				}
@@ -7466,7 +7757,8 @@ public class RosterService {
 		List<RosterCycle> multiOverlapping = cycleRepository.findOverlappingCycles(startDate, endDate);
 		for (RosterCycle mc : multiOverlapping) {
 			for (RosterAssignment ea : assignmentRepository.findByCycleId(mc.getId())) {
-				if (ea.isManualAssignment() || ea.isOverridden()) {
+				if ((ea.isManualAssignment() || ea.isOverridden())
+						&& !isPinnedSlot(ea.getEmployee().getId(), ea.getRosterDate())) {
 					RosterOverride ro = new RosterOverride();
 					ro.setWeeklyOff(ea.isWeeklyOff());
 					if (ea.getShift() != null) ro.setNewShiftType(ea.getShift().getShiftType());
@@ -7636,6 +7928,13 @@ public class RosterService {
 				candidateResponses.size(), startDate);
 
 		return candidateResponses;
+		} finally {
+			if (previousPinnedSlots != null) {
+				activePinnedSlots.set(previousPinnedSlots);
+			} else {
+				activePinnedSlots.remove();
+			}
+		}
 	}
 
 	/**
@@ -7770,7 +8069,8 @@ public class RosterService {
 
 				String key = emp.getId() + "_" + ar.rosterDate();
 				RosterAssignment priorManual = priorManualAssignments.get(key);
-				if (priorManual != null) {
+				boolean isFreshPreGenPin = "PREGEN_OFF".equals(ar.assignmentSource()) || "PREGEN_LEAVE".equals(ar.assignmentSource());
+				if (priorManual != null && !isFreshPreGenPin) {
 					a.setShift(priorManual.getShift());
 					a.setWeeklyOff(priorManual.isWeeklyOff());
 					a.setManualAssignment(true);

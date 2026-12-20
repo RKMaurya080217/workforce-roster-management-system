@@ -7823,3 +7823,157 @@ body.sidebar-mobile-locked {
 @media (max-width: 900px) {
   .hi-source-split { grid-template-columns: 1fr; }
 }
+
+/* Pre-Generation Weekly Off & Leave Picker (Dummy Roster Grid) */
+.pregen-controls-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pregen-picker-card {
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--bg-subtle, rgba(248, 250, 252, 0.85));
+}
+
+.pregen-picker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.pregen-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pregen-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.pregen-grid-summary {
+  font-size: 0.76rem;
+  color: var(--text-muted, #64748b);
+  margin-bottom: 8px;
+}
+
+.pregen-grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.pregen-grid-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 680px;
+  font-size: 0.78rem;
+}
+
+.pregen-grid-table th,
+.pregen-grid-table td {
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  border-right: 1px solid rgba(226, 232, 240, 0.65);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.pregen-grid-table th {
+  background: rgba(241, 245, 249, 0.9);
+  font-weight: 700;
+  color: var(--text-main, #0f172a);
+  white-space: nowrap;
+}
+
+.pregen-grid-table th.pregen-emp-col,
+.pregen-grid-table td.pregen-emp-col {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: #ffffff;
+  z-index: 1;
+  min-width: 155px;
+  padding-left: 10px;
+}
+
+.pregen-grid-table th.pregen-emp-col {
+  background: rgba(241, 245, 249, 0.95);
+}
+
+.pregen-cell-btn {
+  width: 100%;
+  min-width: 64px;
+  padding: 5px 4px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.12s ease;
+}
+
+.pregen-cell-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.pregen-cell-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.92;
+}
+
+.pregen-auto {
+  background: #f8fafc;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+
+.pregen-off {
+  background: rgba(245, 158, 11, 0.18);
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+.pregen-leave {
+  background: rgba(239, 68, 68, 0.15);
+  color: #991b1b;
+  border-color: #ef4444;
+}
+
+.pregen-db-leave {
+  background: rgba(100, 116, 139, 0.18);
+  color: #334155;
+  border-color: #94a3b8;
+}
+
+.pregen-emp-summary {
+  font-size: 0.71rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-main, #0f172a);
+}
+
+.pregen-day-count-low {
+  color: #b91c1c;
+  font-weight: 800;
+}
+
+@media (max-width: 768px) {
+  .pregen-controls-row {
+    grid-template-columns: 1fr;
+  }
+}
