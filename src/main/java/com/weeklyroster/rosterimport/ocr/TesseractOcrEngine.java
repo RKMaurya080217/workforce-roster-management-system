@@ -1,18 +1,26 @@
 package com.weeklyroster.rosterimport.ocr;
 
+import com.sun.jna.Pointer;
+import com.sun.jna.ptr.PointerByReference;
 import com.weeklyroster.rosterimport.validation.ImportConfidenceLevel;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.BufferedReader;
+import java.awt.image.DataBufferByte;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
+import java.util.concurrent.*;
 import java.util.regex.Pattern;
-import javax.imageio.ImageIO;
+import net.sourceforge.tess4j.ITessAPI;
+import net.sourceforge.tess4j.TessAPI;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,23 +28,49 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Local Tesseract CLI OCR adapter.
- * Never installs external binaries automatically and never fabricates OCR output when unavailable.
+ * In-process Tess4J (Tesseract 5.3.4 / JNA) OCR adapter.
+ * Uses bundled tessdata resources from the Tess4J Maven dependency extracted safely to a writable
+ * temp directory, avoiding any mandatory external OS binary install on Windows.
+ * On Linux, compatible system native libraries (libtesseract5, liblept5, libgomp1) must be present
+ * in the container/OS image. Never fabricates OCR output when unavailable.
  */
 @Component
 public class TesseractOcrEngine implements OcrEngine {
 
     private static final Logger log = LoggerFactory.getLogger(TesseractOcrEngine.class);
     private static final String ENGINE_NAME = "Tesseract OCR";
+    private static final String BUNDLED_TESSDATA_PREFIX = "tessdata/";
+    private static final Path DEFAULT_EXTRACTED_TESSDATA_DIR =
+            Path.of(System.getProperty("java.io.tmpdir"), "wrms-tessdata").toAbsolutePath().normalize();
+
     private static final Pattern SAFE_LANGUAGE_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{2,16}(\\+[a-zA-Z0-9_]{2,16})*$");
-    private static final Pattern OSD_ROTATE_PATTERN = Pattern.compile("Rotate:\\s*(90|180|270)");
-    private static final Pattern OSD_CONF_PATTERN = Pattern.compile("Orientation confidence:\\s*([0-9]+(?:\\.[0-9]+)?)");
+    private static final Object TESSDATA_LOCK = new Object();
+
+    private static final ExecutorService OCR_EXECUTOR = new ThreadPoolExecutor(
+            1,
+            4,
+            60L,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(16),
+            r -> {
+                Thread t = new Thread(r, "wrms-tess4j-worker");
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.AbortPolicy()
+    );
 
     private final String configuredExecutable;
     private final String configuredTessdataDir;
     private final String language;
     private final boolean validLanguageConfig;
+    private final boolean validTessdataDirConfig;
+    private final boolean validExecutableConfig;
     private final int timeoutSeconds;
+
+    private volatile Boolean cachedAvailable;
+    private volatile Path cachedTessdataDir;
+    private volatile String cachedUnavailableReason;
 
     @Autowired
     public TesseractOcrEngine(
@@ -49,12 +83,27 @@ public class TesseractOcrEngine implements OcrEngine {
         String rawLang = (language == null || language.isBlank()) ? "eng" : language.trim();
         this.validLanguageConfig = SAFE_LANGUAGE_PATTERN.matcher(rawLang).matches();
         this.language = this.validLanguageConfig ? rawLang : "eng";
+        this.validTessdataDirConfig = this.configuredTessdataDir.isBlank() || isSafeDirectoryPath(this.configuredTessdataDir);
+        // Preserve legacy wrms.import.ocr.tesseract-path validation: when explicitly supplied,
+        // it must point to a safe, existing tesseract binary (used by tests/ops to disable OCR cleanly).
+        this.validExecutableConfig = this.configuredExecutable.isBlank() || isValidExplicitExecutablePath(this.configuredExecutable);
         this.timeoutSeconds = Math.max(5, Math.min(timeoutSeconds, 120));
     }
 
     @Override
     public boolean isAvailable() {
-        return validLanguageConfig && resolveExecutable().isPresent();
+        Boolean cached = cachedAvailable;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (this) {
+            if (cachedAvailable != null) {
+                return cachedAvailable;
+            }
+            boolean ok = probeAvailability();
+            cachedAvailable = ok;
+            return ok;
+        }
     }
 
     @Override
@@ -65,11 +114,15 @@ public class TesseractOcrEngine implements OcrEngine {
     @Override
     public String getStatusMessage() {
         if (isAvailable()) {
-            return "Local Tesseract OCR engine detected and ready (language: " + language + ").";
+            return "Local Tesseract OCR engine (Tess4J) detected and ready (language: " + language + ").";
         }
-        return "Local Tesseract OCR is not installed or configured on this server. "
+        String reason = cachedUnavailableReason;
+        if (reason != null && !reason.isBlank()) {
+            return reason;
+        }
+        return "Local Tesseract OCR (Tess4J) is unavailable or misconfigured on this server. "
                 + "CSV, XLS, XLSX, and digital text-based PDFs work immediately; "
-                + "screenshots (JPG/PNG) and scanned PDFs require Tesseract installation.";
+                + "screenshots (JPG/PNG) and scanned PDFs require compatible native Tesseract libraries and tessdata.";
     }
 
     @Override
@@ -78,9 +131,9 @@ public class TesseractOcrEngine implements OcrEngine {
             return List.of();
         }
         return List.of(
-                "Windows Dev: Install Tesseract OCR (e.g. UB-Mannheim installer) and ensure 'tesseract.exe' is on PATH or set WRMS_OCR_TESSERACT_PATH.",
-                "Linux / Docker Production: Add 'tesseract-ocr' and 'tesseract-ocr-eng' packages to the runtime image.",
-                "Optional: Configure TESSDATA_PREFIX or wrms.import.ocr.tessdata-dir if traineddata files are stored in a custom directory."
+                "Windows Dev: Tess4J bundles Windows x64 native libraries and tessdata via Maven; ensure no invalid wrms.import.ocr.tesseract-path or tessdata-dir override is set.",
+                "Linux / Docker Production: Use Ubuntu 24.04 (eclipse-temurin:17-jre-noble) with libtesseract5, liblept5, and libgomp1 (plus libtesseract.so / libleptonica.so symlinks).",
+                "Optional: Configure wrms.import.ocr.tessdata-dir if custom traineddata files are stored outside the bundled Tess4J resources."
         );
     }
 
@@ -89,144 +142,268 @@ public class TesseractOcrEngine implements OcrEngine {
         if (image == null) {
             return OcrResult.unavailable(ENGINE_NAME, "Image bitmap is empty or unreadable.");
         }
-        Optional<String> executableOpt = resolveExecutable();
-        if (executableOpt.isEmpty()) {
+        if (!isAvailable()) {
             return OcrResult.unavailable(ENGINE_NAME,
-                    "Local OCR engine (Tesseract) is not installed or configured on this server. No OCR extraction was performed.");
+                    "Local OCR engine (Tesseract) is not available or misconfigured on this server. No OCR extraction was performed.");
+        }
+        Path tessdataDir = cachedTessdataDir;
+        if (tessdataDir == null) {
+            return OcrResult.unavailable(ENGINE_NAME, "OCR tessdata directory could not be initialized.");
         }
 
-        Path tempPng = null;
+        Future<OcrResult> future;
         try {
-            BufferedImage rgbImage = ensureRgbImage(image);
-            tempPng = Files.createTempFile("wrms-ocr-", ".png");
-            if (!ImageIO.write(rgbImage, "png", tempPng.toFile())) {
-                return OcrResult.unavailable(ENGINE_NAME, "Failed to encode image buffer for local OCR processing.");
-            }
+            future = OCR_EXECUTOR.submit(() -> executeOcrWithOsd(image, tessdataDir, sourceLabel));
+        } catch (RejectedExecutionException rex) {
+            log.warn("OCR executor queue full while processing '{}': {}", sourceLabel, rex.getMessage());
+            return OcrResult.unavailable(ENGINE_NAME, "OCR service is currently busy; please retry in a moment.");
+        }
 
-            OcrResult initial = runSingleTsvPass(executableOpt.get(), tempPng, sourceLabel);
-            if (initial.executed() && (initial.lines().isEmpty() || initial.averageConfidence() < 0.65d)) {
-                int rotateCw = detectOsdRotationCw(executableOpt.get(), tempPng);
-                if (rotateCw == 90 || rotateCw == 180 || rotateCw == 270) {
-                    int exifCode = (rotateCw == 90) ? 6 : (rotateCw == 180 ? 3 : 8);
-                    BufferedImage upright = ensureRgbImage(ImageOrientationHelper.applyExifOrientation(rgbImage, exifCode));
-                    Path rotatedPng = Files.createTempFile("wrms-ocr-rot-", ".png");
-                    try {
-                        if (ImageIO.write(upright, "png", rotatedPng.toFile())) {
-                            OcrResult retried = runSingleTsvPass(executableOpt.get(), rotatedPng, sourceLabel);
-                            if (retried.executed() && !retried.lines().isEmpty()
-                                    && retried.averageConfidence() > initial.averageConfidence()) {
-                                return retried;
-                            }
-                        }
-                    } finally {
-                        try {
-                            Files.deleteIfExists(rotatedPng);
-                        } catch (IOException ignored) {
-                        }
-                    }
-                }
-            }
-            return initial;
+        try {
+            return future.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException te) {
+            future.cancel(true);
+            log.warn("Tess4J OCR timed out after {} seconds for '{}'", timeoutSeconds, sourceLabel);
+            return OcrResult.unavailable(ENGINE_NAME,
+                    "OCR timed out after " + timeoutSeconds + " seconds while processing '" + sourceLabel + "'.");
         } catch (InterruptedException ie) {
+            future.cancel(true);
             Thread.currentThread().interrupt();
             return OcrResult.unavailable(ENGINE_NAME, "OCR execution was interrupted.");
-        } catch (Exception ex) {
-            log.warn("Tesseract OCR execution error for '{}': {}", sourceLabel, ex.getMessage());
+        } catch (ExecutionException ee) {
+            Throwable cause = ee.getCause() != null ? ee.getCause() : ee;
+            log.warn("Tess4J OCR execution error for '{}': {}", sourceLabel, cause.getMessage());
             return OcrResult.unavailable(ENGINE_NAME, "OCR execution failed safely.");
+        }
+    }
+
+    private OcrResult executeOcrWithOsd(BufferedImage image, Path tessdataDir, String sourceLabel) {
+        GrayImage gray = toGrayImageBuffer(image);
+        OcrResult initial = runSingleTsvPass(gray, tessdataDir, sourceLabel);
+        if (Thread.currentThread().isInterrupted()) {
+            return OcrResult.unavailable(ENGINE_NAME, "OCR execution was interrupted.");
+        }
+        if (initial.executed() && (initial.lines().isEmpty() || initial.averageConfidence() < 0.65d)) {
+            int rotateCw = detectOsdRotationCw(gray, tessdataDir);
+            if (rotateCw == 90 || rotateCw == 180 || rotateCw == 270) {
+                int exifCode = (rotateCw == 90) ? 6 : (rotateCw == 180 ? 3 : 8);
+                BufferedImage upright = ImageOrientationHelper.applyExifOrientation(image, exifCode);
+                GrayImage uprightGray = toGrayImageBuffer(upright);
+                OcrResult retried = runSingleTsvPass(uprightGray, tessdataDir, sourceLabel);
+                if (retried.executed() && !retried.lines().isEmpty()
+                        && retried.averageConfidence() > initial.averageConfidence()) {
+                    return retried;
+                }
+            }
+        }
+        return initial;
+    }
+
+    private OcrResult runSingleTsvPass(GrayImage gray, Path tessdataDir, String sourceLabel) {
+        TessAPI api = TessAPI.INSTANCE;
+        ITessAPI.TessBaseAPI handle = api.TessBaseAPICreate();
+        if (handle == null) {
+            return OcrResult.unavailable(ENGINE_NAME, "Failed to allocate native Tesseract OCR handle.");
+        }
+        Pointer tsvPtr = null;
+        try {
+            int rc = api.TessBaseAPIInit3(handle, tessdataDir.toAbsolutePath().toString(), language);
+            if (rc != 0) {
+                log.warn("Tess4J init failed (code {}) for '{}' with tessdata={} lang={}",
+                        rc, sourceLabel, tessdataDir, language);
+                return OcrResult.unavailable(ENGINE_NAME,
+                        "Local OCR engine failed to initialize language data (" + language + ").");
+            }
+            api.TessBaseAPISetPageSegMode(handle, ITessAPI.TessPageSegMode.PSM_SINGLE_BLOCK);
+            api.TessBaseAPISetImage(handle, gray.buffer(), gray.width(), gray.height(), 1, gray.width());
+            int recRc = api.TessBaseAPIRecognize(handle, null);
+            if (recRc != 0) {
+                log.warn("Tess4J recognize failed (code {}) for '{}'", recRc, sourceLabel);
+                return OcrResult.unavailable(ENGINE_NAME,
+                        "Local OCR engine failed while analyzing image (code " + recRc + ").");
+            }
+            tsvPtr = api.TessBaseAPIGetTsvText(handle, 0);
+            String tsv = tsvPtr != null ? tsvPtr.getString(0, "UTF-8") : "";
+            return parseTsvOutput(tsv);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError linkErr) {
+            log.warn("Tess4J native library error for '{}': {}", sourceLabel, linkErr.getMessage());
+            return OcrResult.unavailable(ENGINE_NAME, "Local OCR native library is unavailable on this server.");
         } finally {
-            if (tempPng != null) {
+            if (tsvPtr != null) {
                 try {
-                    Files.deleteIfExists(tempPng);
+                    api.TessDeleteText(tsvPtr);
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                api.TessBaseAPIEnd(handle);
+            } catch (Throwable ignored) {
+            }
+            try {
+                api.TessBaseAPIDelete(handle);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private int detectOsdRotationCw(GrayImage gray, Path tessdataDir) {
+        if (!Files.isRegularFile(tessdataDir.resolve("osd.traineddata"))) {
+            return 0;
+        }
+        TessAPI api = TessAPI.INSTANCE;
+        ITessAPI.TessBaseAPI handle = api.TessBaseAPICreate();
+        if (handle == null) {
+            return 0;
+        }
+        PointerByReference scriptName = new PointerByReference();
+        try {
+            int rc = api.TessBaseAPIInit3(handle, tessdataDir.toAbsolutePath().toString(), "osd");
+            if (rc != 0) {
+                return 0;
+            }
+            api.TessBaseAPISetPageSegMode(handle, ITessAPI.TessPageSegMode.PSM_OSD_ONLY);
+            api.TessBaseAPISetImage(handle, gray.buffer(), gray.width(), gray.height(), 1, gray.width());
+
+            IntBuffer orientDeg = IntBuffer.allocate(1);
+            FloatBuffer orientConf = FloatBuffer.allocate(1);
+            FloatBuffer scriptConf = FloatBuffer.allocate(1);
+            int ok = api.TessBaseAPIDetectOrientationScript(handle, orientDeg, orientConf, scriptName, scriptConf);
+            if (ok != 0) {
+                int deg = orientDeg.get(0);
+                float conf = orientConf.get(0);
+                // Tesseract CLI prints: Rotate = (360 - orient_deg) % 360 (CW degrees to make upright).
+                int rotateCw = (360 - deg) % 360;
+                log.debug("Tess4J OSD result: orientDeg={} rotateCw={} orientConf={}", deg, rotateCw, conf);
+                if ((rotateCw == 90 || rotateCw == 180 || rotateCw == 270) && conf >= 1.2f) {
+                    return rotateCw;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            // Do NOT call TessDeleteText on scriptName: Tesseract returns a static const char*.
+            try {
+                api.TessBaseAPIEnd(handle);
+            } catch (Throwable ignored) {
+            }
+            try {
+                api.TessBaseAPIDelete(handle);
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0;
+    }
+
+    private boolean probeAvailability() {
+        if (!validLanguageConfig) {
+            cachedUnavailableReason = "Configured OCR language is invalid.";
+            return false;
+        }
+        if (!validTessdataDirConfig) {
+            cachedUnavailableReason = "Configured OCR tessdata directory is invalid or does not exist.";
+            return false;
+        }
+        if (!validExecutableConfig) {
+            cachedUnavailableReason = "Configured OCR executable path is invalid or unavailable.";
+            return false;
+        }
+
+        Path tessdataDir;
+        try {
+            tessdataDir = resolveTessdataDirectory();
+        } catch (Exception ex) {
+            cachedUnavailableReason = "Failed to initialize OCR tessdata directory: " + ex.getMessage();
+            log.warn("Tess4J tessdata initialization failed: {}", ex.getMessage());
+            return false;
+        }
+
+        for (String langPart : language.split("\\+")) {
+            Path trainedData = tessdataDir.resolve(langPart + ".traineddata");
+            if (!Files.isRegularFile(trainedData)) {
+                cachedUnavailableReason = "Missing OCR traineddata file: " + langPart + ".traineddata";
+                log.warn("Tess4J missing traineddata file at {}", trainedData);
+                return false;
+            }
+        }
+
+        try {
+            TessAPI api = TessAPI.INSTANCE;
+            ITessAPI.TessBaseAPI handle = api.TessBaseAPICreate();
+            if (handle == null) {
+                cachedUnavailableReason = "Failed to allocate native Tesseract OCR instance.";
+                return false;
+            }
+            try {
+                int rc = api.TessBaseAPIInit3(handle, tessdataDir.toAbsolutePath().toString(), language);
+                if (rc != 0) {
+                    cachedUnavailableReason = "Native Tesseract initialization failed (code " + rc + ").";
+                    log.warn("Tess4J probe init failed with code {} (tessdata={}, lang={})", rc, tessdataDir, language);
+                    return false;
+                }
+            } finally {
+                try {
+                    api.TessBaseAPIEnd(handle);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    api.TessBaseAPIDelete(handle);
+                } catch (Throwable ignored) {
+                }
+            }
+            cachedTessdataDir = tessdataDir;
+            cachedUnavailableReason = null;
+            log.info("Tess4J OCR engine initialized successfully (tessdata={}, lang={})", tessdataDir, language);
+            return true;
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError | Exception ex) {
+            cachedUnavailableReason = "Local Tesseract OCR native library (Tess4J) could not be loaded: " + ex.getMessage();
+            log.warn("Tess4J native probe failed: {}", ex.getMessage());
+            return false;
+        }
+    }
+
+    private Path resolveTessdataDirectory() throws IOException {
+        if (!configuredTessdataDir.isBlank()) {
+            return Path.of(configuredTessdataDir).toAbsolutePath().normalize();
+        }
+        synchronized (TESSDATA_LOCK) {
+            Files.createDirectories(DEFAULT_EXTRACTED_TESSDATA_DIR);
+            Set<String> resourcesToExtract = new LinkedHashSet<>();
+            for (String langPart : language.split("\\+")) {
+                resourcesToExtract.add(langPart + ".traineddata");
+            }
+            resourcesToExtract.add("osd.traineddata");
+
+            for (String filename : resourcesToExtract) {
+                extractClasspathResourceIfMissing(BUNDLED_TESSDATA_PREFIX + filename, DEFAULT_EXTRACTED_TESSDATA_DIR.resolve(filename));
+            }
+            return DEFAULT_EXTRACTED_TESSDATA_DIR;
+        }
+    }
+
+    private void extractClasspathResourceIfMissing(String resourcePath, Path target) throws IOException {
+        if (Files.isRegularFile(target) && Files.size(target) > 0L) {
+            return;
+        }
+        ClassLoader cl = TesseractOcrEngine.class.getClassLoader();
+        try (InputStream in = cl.getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                log.debug("Optional bundled tessdata resource not found on classpath: {}", resourcePath);
+                return;
+            }
+            Path tmp = Files.createTempFile(target.getParent(), target.getFileName().toString() + ".", ".tmp");
+            try {
+                Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+                try {
+                    Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException ex) {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                try {
+                    Files.deleteIfExists(tmp);
                 } catch (IOException ignored) {
                 }
             }
         }
-    }
-
-    private OcrResult runSingleTsvPass(String executable, Path pngPath, String sourceLabel)
-            throws IOException, InterruptedException {
-        List<String> cmd = new ArrayList<>();
-        cmd.add(executable);
-        cmd.add(pngPath.toAbsolutePath().toString());
-        cmd.add("stdout");
-        if (isSafeDirectoryPath(configuredTessdataDir)) {
-            cmd.add("--tessdata-dir");
-            cmd.add(configuredTessdataDir);
-        }
-        cmd.add("-l");
-        cmd.add(language);
-        cmd.add("--psm");
-        cmd.add("6");
-        cmd.add("tsv");
-
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(false);
-        Process process = pb.start();
-
-        StringBuilder stdoutBuf = new StringBuilder();
-        StringBuilder stderrBuf = new StringBuilder();
-        Thread outReader = new Thread(() -> readStreamBounded(process.getInputStream(), stdoutBuf, 2_000_000));
-        Thread errReader = new Thread(() -> readStreamBounded(process.getErrorStream(), stderrBuf, 64_000));
-        outReader.start();
-        errReader.start();
-
-        boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-        if (!finished) {
-            process.destroyForcibly();
-            outReader.join(1000);
-            errReader.join(1000);
-            return OcrResult.unavailable(ENGINE_NAME,
-                    "OCR timed out after " + timeoutSeconds + " seconds while processing '" + sourceLabel + "'.");
-        }
-        outReader.join(2000);
-        errReader.join(2000);
-
-        int exitCode = process.exitValue();
-        if (exitCode != 0) {
-            log.warn("Tesseract OCR exited with code {} for '{}': {}", exitCode, sourceLabel, stderrBuf);
-            return OcrResult.unavailable(ENGINE_NAME,
-                    "Local OCR engine failed while analyzing image (exit code " + exitCode + ").");
-        }
-        return parseTsvOutput(stdoutBuf.toString());
-    }
-
-    private int detectOsdRotationCw(String executable, Path pngPath) {
-        try {
-            List<String> cmd = new ArrayList<>();
-            cmd.add(executable);
-            cmd.add(pngPath.toAbsolutePath().toString());
-            cmd.add("stdout");
-            if (isSafeDirectoryPath(configuredTessdataDir)) {
-                cmd.add("--tessdata-dir");
-                cmd.add(configuredTessdataDir);
-            }
-            cmd.add("--psm");
-            cmd.add("0");
-            Process proc = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            StringBuilder out = new StringBuilder();
-            Thread reader = new Thread(() -> readStreamBounded(proc.getInputStream(), out, 32_000));
-            reader.start();
-            if (!proc.waitFor(Math.min(timeoutSeconds, 8), TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
-                reader.join(1000);
-                return 0;
-            }
-            reader.join(1000);
-            if (proc.exitValue() != 0) {
-                return 0;
-            }
-            String text = out.toString();
-            Matcher rotM = OSD_ROTATE_PATTERN.matcher(text);
-            Matcher confM = OSD_CONF_PATTERN.matcher(text);
-            if (rotM.find()) {
-                double orientConf = confM.find() ? parseDoubleSafe(confM.group(1), 0.0d) : 0.0d;
-                if (orientConf >= 1.2d) {
-                    return Integer.parseInt(rotM.group(1));
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return 0;
     }
 
     OcrResult parseTsvOutput(String tsv) {
@@ -307,27 +484,7 @@ public class TesseractOcrEngine implements OcrEngine {
         return new OcrResult(true, ENGINE_NAME, List.copyOf(lines), fullText.toString(), avgConf, level, warn);
     }
 
-    private Optional<String> resolveExecutable() {
-        List<String> candidates = new ArrayList<>();
-        if (!configuredExecutable.isBlank()) {
-            candidates.add(configuredExecutable);
-        } else {
-            candidates.add("tesseract");
-            candidates.add("C:\\Program Files\\Tesseract-OCR\\tesseract.exe");
-            candidates.add("C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe");
-            candidates.add("/usr/bin/tesseract");
-            candidates.add("/usr/local/bin/tesseract");
-        }
-
-        for (String candidate : candidates) {
-            if (isExecutableResponding(candidate)) {
-                return Optional.of(candidate);
-            }
-        }
-        return Optional.empty();
-    }
-
-    private boolean isExecutableResponding(String candidate) {
+    private boolean isValidExplicitExecutablePath(String candidate) {
         if (candidate == null || candidate.isBlank() || candidate.startsWith("-")
                 || candidate.indexOf('\n') >= 0 || candidate.indexOf('\r') >= 0 || candidate.indexOf('\0') >= 0) {
             return false;
@@ -348,20 +505,7 @@ public class TesseractOcrEngine implements OcrEngine {
             lowerName = candidate.toLowerCase(Locale.ROOT);
         }
         // Reject arbitrary non-tesseract binaries even if supplied via configuration
-        if (!"tesseract".equals(lowerName) && !"tesseract.exe".equals(lowerName)) {
-            return false;
-        }
-        try {
-            Process proc = new ProcessBuilder(candidate, "--version").redirectErrorStream(true).start();
-            boolean done = proc.waitFor(4, TimeUnit.SECONDS);
-            if (!done) {
-                proc.destroyForcibly();
-                return false;
-            }
-            return proc.exitValue() == 0;
-        } catch (Exception ignored) {
-            return false;
-        }
+        return "tesseract".equals(lowerName) || "tesseract.exe".equals(lowerName);
     }
 
     private boolean isSafeDirectoryPath(String dir) {
@@ -376,25 +520,26 @@ public class TesseractOcrEngine implements OcrEngine {
         }
     }
 
-    private BufferedImage ensureRgbImage(BufferedImage src) {
-        if (src.getType() == BufferedImage.TYPE_INT_RGB || src.getType() == BufferedImage.TYPE_BYTE_GRAY) {
-            return src;
+    private GrayImage toGrayImageBuffer(BufferedImage src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        BufferedImage grayImg = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D g = grayImg.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, w, h);
+            g.drawImage(src, 0, 0, null);
+        } finally {
+            g.dispose();
         }
-        BufferedImage converted = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
-        converted.getGraphics().drawImage(src, 0, 0, null);
-        return converted;
+        byte[] pixels = ((DataBufferByte) grayImg.getRaster().getDataBuffer()).getData();
+        ByteBuffer directBuf = ByteBuffer.allocateDirect(pixels.length);
+        directBuf.put(pixels);
+        directBuf.flip();
+        return new GrayImage(directBuf, w, h);
     }
 
-    private void readStreamBounded(java.io.InputStream in, StringBuilder dest, int maxChars) {
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (dest.length() + line.length() + 1 <= maxChars) {
-                    dest.append(line).append('\n');
-                }
-            }
-        } catch (IOException ignored) {
-        }
+    private record GrayImage(ByteBuffer buffer, int width, int height) {
     }
 
     private int parseIntSafe(String s, int def) {
