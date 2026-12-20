@@ -41,7 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
         "wrms.dev.credential-mirror.enabled=false",
-        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b122.db?busy_timeout=30000&journal_mode=WAL"
+        "spring.datasource.url=jdbc:sqlite:target/test-wrms-b122.db?busy_timeout=30000&journal_mode=WAL",
+        "wrms.sync.employee-csv.path=target/test-sync-b122/employee.csv"
 })
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class Batch122FinalSubmissionSimulationAndStressTest {
