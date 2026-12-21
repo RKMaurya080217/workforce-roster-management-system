@@ -5573,12 +5573,12 @@ public class RosterService {
 				LocalDate date = startDate.plusDays(offset);
 				if (assignedByDate.containsKey(date)) continue;
 				Employee emergencyNight = null;
-				for (int tier = 0; tier <= 2 && emergencyNight == null; tier++) {
+				for (int tier = 0; tier <= 3 && emergencyNight == null; tier++) {
 					final int curTier = tier;
 					emergencyNight = allActiveMales.stream()
 							.filter(emp -> emp.isEligibleForDate(date))
 							.filter(emp -> !isApprovedLeave(emp.getId(), date) && !isPinnedOff(emp.getId(), date) && !isPinnedLeave(emp.getId(), date))
-							.filter(emp -> !hasPinnedOffBefore(emp.getId(), date))
+							.filter(emp -> curTier >= 2 || !hasPinnedOffBefore(emp.getId(), date))
 							.filter(emp -> {
 								ShiftType pinnedToday = getPinnedWorkingShift(emp.getId(), date);
 								return pinnedToday == null || pinnedToday == ShiftType.NIGHT;
@@ -5604,7 +5604,7 @@ public class RosterService {
 							})
 							.filter(emp -> {
 								List<LocalDate> existing = assignedByEmp.getOrDefault(emp.getId(), Collections.emptyList());
-								if (!existing.isEmpty() && existing.stream().noneMatch(d -> Math.abs(java.time.temporal.ChronoUnit.DAYS.between(d, date)) == 1)) {
+								if (curTier < 3 && !existing.isEmpty() && existing.stream().noneMatch(d -> Math.abs(java.time.temporal.ChronoUnit.DAYS.between(d, date)) == 1)) {
 									return false;
 								}
 								int empLimit = resolveEffectiveMaxNights(emp, maxNightsAllowed, nonDevMalePool, workingDays, preferencesMap, startDate, endDate);
@@ -5618,7 +5618,10 @@ public class RosterService {
 									if (emp.isDevelopmentTeam() && !hasNightPreferenceForDate(preferencesMap, emp.getId(), date)) return false;
 									return existing.size() < empLimit && existing.size() < 2;
 								}
-								return existing.size() < 2;
+								if (curTier == 2) {
+									return existing.size() < 2;
+								}
+								return existing.size() < 3;
 							})
 							.min(Comparator.comparingInt((Employee emp) -> {
 								int plannedNow = assignedByEmp.getOrDefault(emp.getId(), Collections.emptyList()).size();
@@ -8204,7 +8207,12 @@ public class RosterService {
 		}
 
 		int maxSearchIterations = 60;
+		final long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(4);
 		for (int iter = 0; iter < maxSearchIterations && chosenAttempts.size() < targetCount; iter++) {
+			if (iter >= targetCount && System.nanoTime() > deadlineNanos) {
+				log.info("[WRMS CANDIDATES] Time budget (4s) reached after {} iterations ({} valid candidates selected)", iter, chosenAttempts.size());
+				break;
+			}
 			int cycleSalt = (int) ((System.nanoTime() + iter * 13337L + (long)(Math.random() * 50000)) % 100000L);
 			CandidateAttemptResult attempt = generateCandidateAttempt(
 					tempCycle, employees, startDate, endDate, shifts, maxNightsAllowed,
