@@ -792,6 +792,8 @@ final class RosterConstraintRepairer {
 							if (donorType == ShiftType.GENERAL && isDevelopmentTeam(emp) && date.getDayOfWeek() != DayOfWeek.SATURDAY && date.getDayOfWeek() != DayOfWeek.SUNDAY) continue;
 							if (pref != null && pref.hasTargetShiftForDate(date)) continue;
 							if (rebalanceDonorTier(pref, donorType, ShiftType.MORNING, date) != tier) continue;
+							// Strict whitelist: do not pull an employee already on their approved shift into an unpreferred MORNING shift
+							if (tier >= 3 && pref != null && pref.hasPreferredShifts() && !pref.isShiftPreferred(ShiftType.MORNING)) continue;
 							if (!ctx.isEligible().test(emp, ShiftType.MORNING, pref, date)) continue;
 
 							List<RosterAssignment> empList = empAssignments.getOrDefault(emp.getId(), Collections.emptyList());
@@ -1071,6 +1073,7 @@ final class RosterConstraintRepairer {
 						ApplicablePreference pref = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
 						boolean isFullTeam = employees.stream().filter(Employee::isActive).count() >= 7;
 						if (pref != null && pref.hasTargetShiftForDate(date)) continue;
+						if (pref != null && pref.hasPreferredShifts() && !pref.isShiftPreferred(ShiftType.EVENING)) continue;
 						if (!ctx.isEligible().test(emp, ShiftType.EVENING, pref, date)) continue;
 
 						List<RosterAssignment> empList = empAssignments.getOrDefault(emp.getId(), Collections.emptyList());

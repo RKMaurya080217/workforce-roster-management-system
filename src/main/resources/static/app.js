@@ -11109,6 +11109,16 @@ function renderPreGenDummyGrid() {
     return `<td class="${cls}" title="Available staff on ${escapeHTML(d.iso)} (${pinnedN} pinned night)">${dayAvailCounts[idx]} avl${nTag}</td>`;
   }).join("");
 
+  const sundayIdx = dates.length - 1;
+  const sundayPinnedNight = sundayIdx >= 0 && dayPinnedNightCounts[sundayIdx] > 0;
+  const sundayNightNotice = sundayPinnedNight
+    ? `<div style="margin-top:6px; font-size:0.74rem; color:#92400e; background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:6px 10px;">
+        <strong>Note:</strong> Sunday <strong>NIGHT</strong> defers that employee's recovery <strong>OFF</strong> to next Monday (so they may show <strong>0 OFF</strong> inside this week's grid).
+       </div>`
+    : `<div style="margin-top:6px; font-size:0.72rem; color:var(--text-muted);">
+        Note: In 6-day mode, the employee assigned Sunday <strong>NIGHT</strong> defers their recovery <strong>OFF</strong> to next Monday (per the <code>WEEKLY_OFF_BEFORE_NIGHT</code> rule).
+       </div>`;
+
   container.innerHTML = `
     <table class="pregen-grid-table">
       <thead>
@@ -11129,6 +11139,7 @@ function renderPreGenDummyGrid() {
         </tr>
       </tfoot>
     </table>
+    ${sundayNightNotice}
   `;
 
   if (summaryEl) {

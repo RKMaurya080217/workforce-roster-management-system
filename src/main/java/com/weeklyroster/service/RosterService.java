@@ -4195,6 +4195,12 @@ public class RosterService {
 								}
 								return true;
 							})
+							.filter(emp -> {
+								if (type == ShiftType.NIGHT) return true;
+								ApplicablePreference empPref = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+								return !(empPref != null && empPref.hasPreferredShifts()
+										&& preferredShiftSelectionTier(empPref, type, date) >= 3);
+							})
 							.filter(emp -> hasMinimumRest(lastShiftDateMap.get(emp.getId()), lastShiftMap.get(emp.getId()), date, candidateShift))
 							.sorted(Comparator
 									.comparingInt((Employee emp) -> preferredShiftSelectionTier(preferencesMap != null ? preferencesMap.get(emp.getId()) : null, type, date))
@@ -4604,6 +4610,8 @@ public class RosterService {
 							}
 						}
 						if (pref != null && pref.hasTargetShiftForDate(date)) continue;
+						if (missingType != ShiftType.NIGHT && pref != null && pref.hasPreferredShifts()
+								&& preferredShiftSelectionTier(pref, missingType, date) >= 3) continue;
 						if (isEligible(candidate, missingType, pref, date)
 								&& hasMinimumRest(lastShiftDateMap.get(candidate.getId()), lastShiftMap.get(candidate.getId()), date, targetShift)) {
 							candidateToMove = candidate;
@@ -4626,6 +4634,8 @@ public class RosterService {
 							if (missingType == ShiftType.EVENING && candidate.getPairedEmployeeId() != null
 									&& !RosterScoringHelper.explicitlyPrefersShift(pref, ShiftType.EVENING, date)) continue;
 							if (pref != null && pref.hasTargetShiftForDate(date)) continue;
+							if (missingType != ShiftType.NIGHT && pref != null && pref.hasPreferredShifts()
+									&& preferredShiftSelectionTier(pref, missingType, date) >= 3) continue;
 							if (isEligible(candidate, missingType, pref, date)
 									&& hasMinimumRest(lastShiftDateMap.get(candidate.getId()), lastShiftMap.get(candidate.getId()), date, targetShift)) {
 								candidateToMove = candidate;
@@ -4917,6 +4927,10 @@ public class RosterService {
 						}
 					}
 					ApplicablePreference empEvePref = preferencesMap != null ? preferencesMap.get(e.getId()) : null;
+					if (shiftType != ShiftType.NIGHT && empEvePref != null && empEvePref.hasPreferredShifts()
+							&& preferredShiftSelectionTier(empEvePref, shiftType, date) >= 3) {
+						return false;
+					}
 					boolean prefersEvening = RosterScoringHelper.explicitlyPrefersShift(empEvePref, ShiftType.EVENING, date);
 					if (shiftType == ShiftType.EVENING && e.getGender() == Gender.MALE) {
 						int myEve = shiftCountsMap != null && shiftCountsMap.get(e.getId()) != null
@@ -5305,6 +5319,32 @@ public class RosterService {
 			}
 		}
 
+		// Pass 2c: In 6-day mode, pre-assign EVENING+NIGHT-only males to a Fri-Sat 2-night block (when both free)
+		// so they stay within <= 4 EVENING + 2 NIGHT + 1 recovery OFF with zero unpreferred MORNING/GENERAL shifts.
+		if (workingDays == 6 && startDate.plusDays(5).equals(endDate.minusDays(1))) {
+			LocalDate fri = startDate.plusDays(4);
+			LocalDate sat = startDate.plusDays(5);
+			for (Employee emp : eligibleMales) {
+				if (emp.isDevelopmentTeam() || !assignedByEmp.getOrDefault(emp.getId(), Collections.emptyList()).isEmpty()) continue;
+				int limit = resolveEffectiveMaxNights(emp, maxNightsAllowed, nonDevMalePool, workingDays, preferencesMap, startDate, endDate);
+				if (limit < 2) continue;
+				ApplicablePreference ep = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+				boolean eveningNightOnly = ep != null && ep.hasPreferredShifts()
+						&& ep.isShiftPreferred(ShiftType.EVENING)
+						&& ep.isShiftPreferred(ShiftType.NIGHT)
+						&& !ep.isShiftPreferred(ShiftType.MORNING)
+						&& !ep.isShiftPreferred(ShiftType.GENERAL);
+				if (!eveningNightOnly) continue;
+				if (!assignedByDate.containsKey(fri) && !assignedByDate.containsKey(sat)
+						&& canWorkNightOnDate.test(emp, fri) && canWorkNightOnDate.test(emp, sat)) {
+					assignedByDate.put(fri, emp.getId());
+					assignedByEmp.computeIfAbsent(emp.getId(), k -> new ArrayList<>()).add(fri);
+					assignedByDate.put(sat, emp.getId());
+					assignedByEmp.computeIfAbsent(emp.getId(), k -> new ArrayList<>()).add(sat);
+				}
+			}
+		}
+
 		// Pass 3: Fill Remaining Unassigned Night Dates
 		List<Employee> sortedCandidates = new ArrayList<>(eligibleMales);
 		if (cycleSalt != 0) {
@@ -5401,7 +5441,11 @@ public class RosterService {
 								if (emp.getPairedEmployeeId() == null) return 0;
 								ApplicablePreference ep = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
 								if (workingDays == 6 && date.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
-										&& ep != null && ep.isDayPreferredOff(DayOfWeek.SUNDAY)) {
+										&& ep != null && (ep.isDayPreferredOff(DayOfWeek.SUNDAY)
+												|| (ep.hasPreferredShifts() && ep.isShiftPreferred(ShiftType.EVENING)
+														&& ep.isShiftPreferred(ShiftType.NIGHT)
+														&& !ep.isShiftPreferred(ShiftType.MORNING)
+														&& !ep.isShiftPreferred(ShiftType.GENERAL)))) {
 									return 0;
 								}
 								if (workingDays == 5 && date.getDayOfWeek() != java.time.DayOfWeek.FRIDAY) {
@@ -6715,6 +6759,15 @@ public class RosterService {
 	private int resolveEffectiveMaxNights(Employee emp, int maxNightsAllowed, long nonDevMalePoolSize, int workingDays,
 			Map<Long, ApplicablePreference> preferencesMap, LocalDate startDate, LocalDate endDate) {
 		boolean hasNightPref = hasNightPreference(preferencesMap, emp.getId(), startDate, endDate);
+		ApplicablePreference ep = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+		boolean eveningNightOnly = ep != null && ep.hasPreferredShifts()
+				&& ep.isShiftPreferred(ShiftType.EVENING)
+				&& ep.isShiftPreferred(ShiftType.NIGHT)
+				&& !ep.isShiftPreferred(ShiftType.MORNING)
+				&& !ep.isShiftPreferred(ShiftType.GENERAL);
+		if (workingDays == 6 && eveningNightOnly && !emp.isDevelopmentTeam() && emp.getGender() == Gender.MALE) {
+			return 2; // 4 EVENING + 2 NIGHT + 1 OFF = 7 days (prevents 5-6 EVENING or unpreferred MORNING/GENERAL)
+		}
 		return RosterScoringHelper.resolveEffectiveMaxNights(emp, maxNightsAllowed, nonDevMalePoolSize, workingDays, hasNightPref);
 	}
 
