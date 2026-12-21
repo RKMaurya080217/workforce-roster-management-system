@@ -395,24 +395,46 @@ class Strict24x7SolverAndFullPinGridTest {
     }
 
     @Test
-    @DisplayName("Live matrix 2027-01-04..10 enforces strict preference whitelist, <=4 EVENING cap, and NIGHT=1")
+    @DisplayName("Live matrix 2027-01-04..10 (with real DataInitializer pairing/dev/maxNights) enforces strict preference whitelist, <=4 EVENING cap, and NIGHT=1")
     void jan04ToJan10ExactLiveMatrixEnforcesStrictPrefsAndEveningCap() {
         LocalDate monday = LocalDate.of(2027, 1, 4);
 
+        // Match exact DataInitializer.java employee scheduling attributes:
+        // EMP001 (Rajat): paired with EMP002, maxNights=1
+        // EMP002 (Prachi): paired with EMP001
+        // EMP003 (Shriram): maxNights=2
+        // EMP004 (Sapna): developmentTeam=true
+        // EMP005 (Jeevan): maxNights=3
+        // EMP006 (Divyansh): developmentTeam=true
+        // EMP007 (Sambhav): maxNights=1
+        Employee e1 = employees.get(0);
+        Employee e2 = employees.get(1);
+        Employee e4 = employees.get(3);
+        Employee e5 = employees.get(4);
+        Employee e7 = employees.get(6);
+        e1.setMaxNightsPerWeek(1);
+        e1.setPairedEmployeeId(e2.getId());
+        e2.setPairedEmployeeId(e1.getId());
+        e4.setDevelopmentTeam(true);
+        e5.setFirstName("Jeevan");
+        e5.setLastName("Singh");
+        e5.setMaxNightsPerWeek(3);
+        e7.setMaxNightsPerWeek(1);
+
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(1L))
-                .thenReturn(List.of(makeApprovedPref(1L, employees.get(0), "EVENING,NIGHT")));
+                .thenReturn(List.of(makeApprovedPref(1L, e1, "EVENING,NIGHT")));
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(2L))
-                .thenReturn(List.of(makeApprovedPref(2L, employees.get(1), "MORNING")));
+                .thenReturn(List.of(makeApprovedPref(2L, e2, "MORNING")));
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(3L))
                 .thenReturn(List.of(makeApprovedPref(3L, employees.get(2), "GENERAL,NIGHT")));
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(4L))
-                .thenReturn(List.of(makeApprovedPref(4L, employees.get(3), "GENERAL")));
+                .thenReturn(List.of(makeApprovedPref(4L, e4, "GENERAL")));
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(5L))
-                .thenReturn(List.of(makeApprovedPref(5L, employees.get(4), "MORNING,EVENING,NIGHT")));
+                .thenReturn(List.of(makeApprovedPref(5L, e5, "MORNING,EVENING,NIGHT")));
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(6L))
                 .thenReturn(List.of(makeApprovedPref(6L, employees.get(5), "GENERAL,NIGHT")));
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(7L))
-                .thenReturn(List.of(makeApprovedPref(7L, employees.get(6), "EVENING,MORNING,NIGHT")));
+                .thenReturn(List.of(makeApprovedPref(7L, e7, "EVENING,MORNING,NIGHT")));
 
         RosterCycleResponse generated = rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL, 6);
 
