@@ -960,6 +960,7 @@ public class RosterService {
 			ensureMinimumNightAllocation(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap);
 			enforceAndRepairExactWeeklyOff(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays);
 			rebalanceDailyCoverage(cycle, candidateAssignments, employees, shifts, preferencesMap);
+			balanceMaleEveningAssignments(candidateAssignments, employees, shifts, preferencesMap);
 			enforceAndRepairExactWeeklyOff(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays);
 
 			// BATCH 102: Strictly protect explicit manual assignments against any algorithm overwrites
@@ -4113,11 +4114,11 @@ public class RosterService {
 							.filter(emp -> {
 								ApplicablePreference empPref = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
 								boolean prefersEvening = RosterScoringHelper.explicitlyPrefersShift(empPref, ShiftType.EVENING, date);
-								if (type == ShiftType.EVENING && emp.getGender() == Gender.MALE && !prefersEvening) {
+								if (type == ShiftType.EVENING && emp.getGender() == Gender.MALE) {
 									int myEve = shiftCountsMap != null && shiftCountsMap.get(emp.getId()) != null
 											? shiftCountsMap.get(emp.getId()).getOrDefault(ShiftType.EVENING, 0)
 											: 0;
-									if (myEve >= 3) return false;
+									if (prefersEvening ? myEve >= 4 : myEve >= 3) return false;
 								}
 								boolean isUpcomingNightWorker = upcomingNightMap.containsKey(emp.getId());
 								if (type == ShiftType.EVENING && emp.getPairedEmployeeId() != null && !prefersEvening && !isUpcomingNightWorker) {
@@ -4210,7 +4211,7 @@ public class RosterService {
 		}
 
 		long nonDevMalePool = employees.stream().filter(e -> e.getGender() == Gender.MALE && e.isActive() && !e.isDevelopmentTeam()).count();
-		repairDailyCoverage(dailyMatching, date, shifts, lastShiftMap, lastShiftDateMap, cycleNightCounts, maxNightsAllowed, preferencesMap, weeklyOffs, workingDays, cycle.getStartDate(), cycle.getEndDate(), nonDevMalePool);
+		repairDailyCoverage(dailyMatching, date, shifts, lastShiftMap, lastShiftDateMap, cycleNightCounts, maxNightsAllowed, preferencesMap, weeklyOffs, workingDays, cycle.getStartDate(), cycle.getEndDate(), nonDevMalePool, shiftCountsMap);
 
 		for (ShiftType type : ASSIGNMENT_ORDER) {
 			Shift targetShift = shifts.get(type);
@@ -4544,7 +4545,8 @@ public class RosterService {
 	private void repairDailyCoverage(Map<ShiftType, List<Employee>> dailyMatching, LocalDate date,
 			Map<ShiftType, Shift> shifts, Map<Long, Shift> lastShiftMap, Map<Long, LocalDate> lastShiftDateMap,
 			Map<Long, Integer> cycleNightCounts, int maxNightsAllowed, Map<Long, ApplicablePreference> preferencesMap,
-			Map<Long, Set<LocalDate>> weeklyOffs, int workingDays, LocalDate cycleStartDate, LocalDate cycleEndDate, long nonDevMalePoolSize) {
+			Map<Long, Set<LocalDate>> weeklyOffs, int workingDays, LocalDate cycleStartDate, LocalDate cycleEndDate, long nonDevMalePoolSize,
+			Map<Long, Map<ShiftType, Integer>> shiftCountsMap) {
 		for (ShiftType missingType : List.of(ShiftType.NIGHT, ShiftType.EVENING, ShiftType.GENERAL, ShiftType.MORNING)) {
 			// BATCH 138/Master: In 5-day mode, weekend nights (Saturday and Sunday) are optional and should not be forcibly staffed
 			boolean is5DayWeekend = (workingDays == 5) && (date.getDayOfWeek() == java.time.DayOfWeek.SATURDAY || date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY);
@@ -4571,6 +4573,11 @@ public class RosterService {
 							continue;
 						}
 						ApplicablePreference pref = preferencesMap != null ? preferencesMap.get(candidate.getId()) : null;
+						if (missingType == ShiftType.EVENING && candidate.getGender() == Gender.MALE && shiftCountsMap != null) {
+							int cEve = shiftCountsMap.getOrDefault(candidate.getId(), Collections.emptyMap()).getOrDefault(ShiftType.EVENING, 0);
+							boolean cPrefersEve = RosterScoringHelper.explicitlyPrefersShift(pref, ShiftType.EVENING, date);
+							if (cEve >= (cPrefersEve ? 4 : 3)) continue;
+						}
 						if (missingType == ShiftType.EVENING && candidate.getPairedEmployeeId() != null
 								&& !RosterScoringHelper.explicitlyPrefersShift(pref, ShiftType.EVENING, date)) {
 							Long partnerId = candidate.getPairedEmployeeId();
@@ -4611,6 +4618,11 @@ public class RosterService {
 							if (candidate.getGender() == Gender.FEMALE && missingType == ShiftType.EVENING) continue;
 							if (candidate.isDevelopmentTeam() && !isWeekend(date)) continue;
 							ApplicablePreference pref = preferencesMap != null ? preferencesMap.get(candidate.getId()) : null;
+							if (missingType == ShiftType.EVENING && candidate.getGender() == Gender.MALE && shiftCountsMap != null) {
+								int cEve = shiftCountsMap.getOrDefault(candidate.getId(), Collections.emptyMap()).getOrDefault(ShiftType.EVENING, 0);
+								boolean cPrefersEve = RosterScoringHelper.explicitlyPrefersShift(pref, ShiftType.EVENING, date);
+								if (cEve >= (cPrefersEve ? 4 : 3)) continue;
+							}
 							if (missingType == ShiftType.EVENING && candidate.getPairedEmployeeId() != null
 									&& !RosterScoringHelper.explicitlyPrefersShift(pref, ShiftType.EVENING, date)) continue;
 							if (pref != null && pref.hasTargetShiftForDate(date)) continue;
@@ -4906,22 +4918,26 @@ public class RosterService {
 					}
 					ApplicablePreference empEvePref = preferencesMap != null ? preferencesMap.get(e.getId()) : null;
 					boolean prefersEvening = RosterScoringHelper.explicitlyPrefersShift(empEvePref, ShiftType.EVENING, date);
-					if (shiftType == ShiftType.EVENING && e.getGender() == Gender.MALE && !prefersEvening) {
+					if (shiftType == ShiftType.EVENING && e.getGender() == Gender.MALE) {
 						int myEve = shiftCountsMap != null && shiftCountsMap.get(e.getId()) != null
 								? shiftCountsMap.get(e.getId()).getOrDefault(ShiftType.EVENING, 0)
 								: 0;
-						if (myEve >= 3) return false;
-						if (myEve >= 2) {
+						int hardEveCap = prefersEvening ? 4 : 3;
+						if (myEve >= hardEveCap) return false;
+						if (myEve >= (prefersEvening ? 3 : 2)) {
 							boolean canDoDaytime = hasMinimumRest(lastShiftDateMap.get(e.getId()), lastShiftMap.get(e.getId()), date, shifts.get(ShiftType.MORNING))
 									|| hasMinimumRest(lastShiftDateMap.get(e.getId()), lastShiftMap.get(e.getId()), date, shifts.get(ShiftType.GENERAL));
 							if (canDoDaytime) {
 								long otherMalesWithFewerEve = available.stream()
 										.filter(o -> o.getGender() == Gender.MALE && !o.getId().equals(e.getId()) && !assigned.contains(o.getId()))
 										.filter(o -> {
+											ApplicablePreference oPref = preferencesMap != null ? preferencesMap.get(o.getId()) : null;
 											int oEve = shiftCountsMap != null && shiftCountsMap.get(o.getId()) != null
 													? shiftCountsMap.get(o.getId()).getOrDefault(ShiftType.EVENING, 0)
 													: 0;
-											return oEve < myEve && isEligible(o, ShiftType.EVENING)
+											boolean oPrefersEve = RosterScoringHelper.explicitlyPrefersShift(oPref, ShiftType.EVENING, date);
+											if (prefersEvening && !oPrefersEve) return false;
+											return oEve < myEve && isEligible(o, ShiftType.EVENING, oPref, date)
 													&& hasMinimumRest(lastShiftDateMap.get(o.getId()), lastShiftMap.get(o.getId()), date, shift);
 										})
 										.count();
@@ -5408,6 +5424,19 @@ public class RosterService {
 							.thenComparingInt(emp -> workedSundayNightBefore.contains(emp.getId()) ? 2000 : 0)
 							// Deprioritize assigning Sunday Night to employees who have approved leave in cycle
 							.thenComparingInt(emp -> (date.equals(endDate) && hasApprovedLeaveInCycle(emp.getId(), startDate, endDate)) ? 500 : 0)
+							// For evening+night-only employees (no daytime shift in approved whitelist), prefer a 2-night block on Fri-Sat
+							// instead of an isolated Sunday Night so they stay within <= 4 EVENING + 2 NIGHT + 1 recovery OFF
+							.thenComparingInt(emp -> {
+								ApplicablePreference ep = preferencesMap != null ? preferencesMap.get(emp.getId()) : null;
+								boolean eveningNightOnly = ep != null && ep.hasPreferredShifts()
+										&& ep.isShiftPreferred(ShiftType.EVENING)
+										&& ep.isShiftPreferred(ShiftType.NIGHT)
+										&& !ep.isShiftPreferred(ShiftType.MORNING)
+										&& !ep.isShiftPreferred(ShiftType.GENERAL);
+								if (!eveningNightOnly) return 0;
+								if (date.equals(endDate)) return 450;
+								return (date.getDayOfWeek() == DayOfWeek.FRIDAY || date.getDayOfWeek() == DayOfWeek.SATURDAY) ? -150 : 50;
+							})
 							// Monthly fairness (~6 nights/month): prioritize eligible males with fewest rolling 30-day nights + planned cycle nights
 							.thenComparingInt(emp -> {
 								int plannedNow = assignedByEmp.getOrDefault(emp.getId(), Collections.emptyList()).size();
@@ -7919,6 +7948,7 @@ public class RosterService {
 		ensureMinimumNightAllocation(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap);
 		enforceAndRepairExactWeeklyOff(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays);
 		rebalanceDailyCoverage(cycle, candidateAssignments, employees, shifts, preferencesMap);
+		balanceMaleEveningAssignments(candidateAssignments, employees, shifts, preferencesMap);
 		enforceAndRepairExactWeeklyOff(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays);
 
 		// BATCH 102: Candidate attempt manual assignment protection
@@ -7929,6 +7959,7 @@ public class RosterService {
 		}
 
 		repairRestIntervalViolations(candidateAssignments, employees, shifts, preferencesMap);
+		balanceMaleEveningAssignments(candidateAssignments, employees, shifts, preferencesMap);
 
 		// Final hard-check pass inside candidate attempt: verify required weekly OFFs before scoring/returning
 		verifyAndRepairMandatoryWeeklyOffs(cycle, candidateAssignments, employees, shifts, maxNightsAllowed, weeklyOffs, preferencesMap, validWorkingDays, "generateCandidateAttempt");

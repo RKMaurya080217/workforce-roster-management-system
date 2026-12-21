@@ -384,4 +384,88 @@ class Strict24x7SolverAndFullPinGridTest {
                     "EMP001 DO_NOT_ASSIGN NIGHT on " + d + " must never be violated");
         }
     }
+
+    private EmployeePreference makeApprovedPref(Long id, Employee emp, String csvShifts) {
+        EmployeePreference p = new EmployeePreference();
+        p.setId(id);
+        p.setEmployee(emp);
+        p.setPreferredShiftTypes(csvShifts);
+        p.setStatus(PreferenceStatus.APPROVED);
+        return p;
+    }
+
+    @Test
+    @DisplayName("Live matrix 2027-01-04..10 enforces strict preference whitelist, <=4 EVENING cap, and NIGHT=1")
+    void jan04ToJan10ExactLiveMatrixEnforcesStrictPrefsAndEveningCap() {
+        LocalDate monday = LocalDate.of(2027, 1, 4);
+
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(1L))
+                .thenReturn(List.of(makeApprovedPref(1L, employees.get(0), "EVENING,NIGHT")));
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(2L))
+                .thenReturn(List.of(makeApprovedPref(2L, employees.get(1), "MORNING")));
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(3L))
+                .thenReturn(List.of(makeApprovedPref(3L, employees.get(2), "GENERAL,NIGHT")));
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(4L))
+                .thenReturn(List.of(makeApprovedPref(4L, employees.get(3), "GENERAL")));
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(5L))
+                .thenReturn(List.of(makeApprovedPref(5L, employees.get(4), "MORNING,EVENING,NIGHT")));
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(6L))
+                .thenReturn(List.of(makeApprovedPref(6L, employees.get(5), "GENERAL,NIGHT")));
+        when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(7L))
+                .thenReturn(List.of(makeApprovedPref(7L, employees.get(6), "EVENING,MORNING,NIGHT")));
+
+        RosterCycleResponse generated = rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL, 6);
+
+        // Print summary for visibility
+        StringBuilder sb = new StringBuilder("Generated 2027-01-04..10:\n");
+        for (Employee emp : employees) {
+            sb.append(emp.getEmployeeCode()).append(" ");
+            for (int i = 0; i < 7; i++) {
+                LocalDate d = monday.plusDays(i);
+                RosterAssignmentResponse s = findSlot(generated, emp.getId(), d);
+                String lbl = s.onLeave() ? "LV" : (s.weeklyOff() ? "OFF" : s.shiftType().name().substring(0, 3));
+                sb.append(d.getDayOfWeek().name().substring(0, 3)).append("=").append(lbl).append(" ");
+            }
+            sb.append("\n");
+        }
+        String schedule = sb.toString();
+
+        // 1. EMP001 (EVENING -> NIGHT): 0 MORNING and 0 GENERAL
+        long emp1MorningOrGeneral = generated.assignments().stream()
+                .filter(a -> a.employeeId().equals(1L) && !a.weeklyOff() && !a.onLeave()
+                        && (a.shiftType() == ShiftType.MORNING || a.shiftType() == ShiftType.GENERAL))
+                .count();
+        assertEquals(0, emp1MorningOrGeneral,
+                "EMP001 (EVENING,NIGHT) must receive 0 MORNING/GENERAL\n" + schedule);
+
+        // 2. EMP003 (GENERAL -> NIGHT): 0 MORNING and 0 EVENING
+        long emp3MorningOrEvening = generated.assignments().stream()
+                .filter(a -> a.employeeId().equals(3L) && !a.weeklyOff() && !a.onLeave()
+                        && (a.shiftType() == ShiftType.MORNING || a.shiftType() == ShiftType.EVENING))
+                .count();
+        assertEquals(0, emp3MorningOrEvening,
+                "EMP003 (GENERAL,NIGHT) must receive 0 MORNING/EVENING\n" + schedule);
+
+        // 3. Hard weekly EVENING cap: every employee <= 4 EVENING shifts
+        for (Employee emp : employees) {
+            long eveCount = generated.assignments().stream()
+                    .filter(a -> a.employeeId().equals(emp.getId()) && !a.weeklyOff() && !a.onLeave()
+                            && a.shiftType() == ShiftType.EVENING)
+                    .count();
+            assertTrue(eveCount <= 4,
+                    emp.getEmployeeCode() + " received " + eveCount + " EVENING shifts (max 4)\n" + schedule);
+        }
+
+        // 4. Every day Mon-Sun has exact NIGHT=1 (Male only)
+        for (int i = 0; i < 7; i++) {
+            LocalDate day = monday.plusDays(i);
+            List<RosterAssignmentResponse> nightWorkers = generated.assignments().stream()
+                    .filter(a -> a.rosterDate().equals(day) && !a.weeklyOff() && !a.onLeave() && a.shiftType() == ShiftType.NIGHT)
+                    .toList();
+            assertEquals(1, nightWorkers.size(), "Expected exact NIGHT=1 on " + day + "\n" + schedule);
+            Long empId = nightWorkers.get(0).employeeId();
+            Employee emp = employees.stream().filter(e -> e.getId().equals(empId)).findFirst().orElseThrow();
+            assertEquals(Gender.MALE, emp.getGender(), "NIGHT worker on " + day + " must be MALE");
+        }
+    }
 }
