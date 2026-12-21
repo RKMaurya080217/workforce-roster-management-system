@@ -1052,7 +1052,17 @@ final class RosterConstraintRepairer {
 						ApplicablePreference p2 = preferencesMap != null ? preferencesMap.get(a2.getEmployee().getId()) : null;
 						boolean pref1 = RosterScoringHelper.explicitlyPrefersShift(p1, ShiftType.EVENING, date);
 						boolean pref2 = RosterScoringHelper.explicitlyPrefersShift(p2, ShiftType.EVENING, date);
-						return Boolean.compare(!pref1, !pref2);
+						long c1 = empAssignments.getOrDefault(a1.getEmployee().getId(), Collections.emptyList()).stream()
+								.filter(x -> !x.isWeeklyOff() && !x.isOnLeave() && x.getShift() != null && x.getShift().getShiftType() == ShiftType.EVENING).count();
+						long c2 = empAssignments.getOrDefault(a2.getEmployee().getId(), Collections.emptyList()).stream()
+								.filter(x -> !x.isWeeklyOff() && !x.isOnLeave() && x.getShift() != null && x.getShift().getShiftType() == ShiftType.EVENING).count();
+						boolean over1 = c1 >= (pref1 ? 4 : 3);
+						boolean over2 = c2 >= (pref2 ? 4 : 3);
+						int overCmp = Boolean.compare(over1, over2);
+						if (overCmp != 0) return overCmp;
+						int prefCmp = Boolean.compare(!pref1, !pref2);
+						if (prefCmp != 0) return prefCmp;
+						return Long.compare(c1, c2);
 					});
 					for (RosterAssignment a : orderedDonors) {
 						if (a.isManualAssignment() || a.isOverridden()) continue;
@@ -1089,6 +1099,17 @@ final class RosterConstraintRepairer {
 						}
 						boolean isDevOnWeekday = (donorType == ShiftType.GENERAL && emp.isDevelopmentTeam() && isFullTeam && date.getDayOfWeek() != DayOfWeek.SATURDAY && date.getDayOfWeek() != DayOfWeek.SUNDAY);
 						if (isDevOnWeekday) {
+							if (fallbackCandidate == null) {
+								fallbackCandidate = a;
+								fallbackDonorType = donorType;
+							}
+							continue;
+						}
+						long empEveCount = empList.stream()
+								.filter(x -> !x.isWeeklyOff() && !x.isOnLeave() && x.getShift() != null && x.getShift().getShiftType() == ShiftType.EVENING)
+								.count();
+						boolean empPrefersEve = RosterScoringHelper.explicitlyPrefersShift(pref, ShiftType.EVENING, date);
+						if (empEveCount >= (empPrefersEve ? 4 : 3)) {
 							if (fallbackCandidate == null) {
 								fallbackCandidate = a;
 								fallbackDonorType = donorType;
@@ -1244,7 +1265,14 @@ final class RosterConstraintRepairer {
 			while (updatedE > maxEveningCap) {
 				RosterAssignment toMove = null;
 				RosterAssignment fallbackMove = null;
-				List<RosterAssignment> eveningAssigns = shiftMap.getOrDefault(ShiftType.EVENING, Collections.emptyList());
+				List<RosterAssignment> eveningAssigns = new ArrayList<>(shiftMap.getOrDefault(ShiftType.EVENING, Collections.emptyList()));
+				eveningAssigns.sort((e1, e2) -> {
+					long c1 = empAssignments.getOrDefault(e1.getEmployee().getId(), Collections.emptyList()).stream()
+							.filter(x -> !x.isWeeklyOff() && !x.isOnLeave() && x.getShift() != null && x.getShift().getShiftType() == ShiftType.EVENING).count();
+					long c2 = empAssignments.getOrDefault(e2.getEmployee().getId(), Collections.emptyList()).stream()
+							.filter(x -> !x.isWeeklyOff() && !x.isOnLeave() && x.getShift() != null && x.getShift().getShiftType() == ShiftType.EVENING).count();
+					return Long.compare(c2, c1);
+				});
 				for (int prefPass = 0; prefPass < 2 && toMove == null; prefPass++) {
 					for (RosterAssignment ea : eveningAssigns) {
 						if (ea.isManualAssignment() || ea.isOverridden()) continue;
@@ -2927,14 +2955,15 @@ final class RosterConstraintRepairer {
 		List<Employee> males = employees.stream().filter(e -> e.getGender() == Gender.MALE && e.isActive()).toList();
 		for (Employee male : males) {
 			ApplicablePreference malePref = preferencesMap != null ? preferencesMap.get(male.getId()) : null;
-			if (malePref != null && malePref.isShiftPreferred(ShiftType.EVENING)) continue;
+			boolean malePrefersEvening = malePref != null && malePref.isShiftPreferred(ShiftType.EVENING);
+			int maxAllowed = malePrefersEvening ? 4 : 3;
 			List<RosterAssignment> maleList = empAssignments.getOrDefault(male.getId(), Collections.emptyList());
 			List<RosterAssignment> evenings = maleList.stream().filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.EVENING).toList();
-			if (evenings.size() > 3) {
+			if (evenings.size() > maxAllowed) {
 				for (RosterAssignment eveningToMove : evenings) {
 					if (eveningToMove.isManualAssignment() || eveningToMove.isOverridden()) continue;
 					long currentEve = maleList.stream().filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.EVENING).count();
-					if (currentEve <= 3) break;
+					if (currentEve <= maxAllowed) break;
 					LocalDate d = eveningToMove.getRosterDate();
 					if (malePref != null && (malePref.hasDateSpecificShift(d) || malePref.hasTargetShiftForDate(d))) continue;
 					List<Employee> orderedRecipients = new ArrayList<>(males);
@@ -2943,7 +2972,13 @@ final class RosterConstraintRepairer {
 						ApplicablePreference p2 = preferencesMap != null ? preferencesMap.get(m2.getId()) : null;
 						boolean e1 = RosterScoringHelper.explicitlyPrefersShift(p1, ShiftType.EVENING, d);
 						boolean e2 = RosterScoringHelper.explicitlyPrefersShift(p2, ShiftType.EVENING, d);
-						return Boolean.compare(!e1, !e2);
+						int cmp = Boolean.compare(!e1, !e2);
+						if (cmp != 0) return cmp;
+						long c1 = empAssignments.getOrDefault(m1.getId(), Collections.emptyList()).stream()
+								.filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.EVENING).count();
+						long c2 = empAssignments.getOrDefault(m2.getId(), Collections.emptyList()).stream()
+								.filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.EVENING).count();
+						return Long.compare(c1, c2);
 					});
 					for (Employee otherMale : orderedRecipients) {
 						if (otherMale.getId().equals(male.getId())) continue;
@@ -2959,7 +2994,8 @@ final class RosterConstraintRepairer {
 						if (!ctx.isEligible().test(otherMale, ShiftType.EVENING, otherPref, d)) continue;
 						List<RosterAssignment> otherList = empAssignments.getOrDefault(otherMale.getId(), Collections.emptyList());
 						long otherEveCount = otherList.stream().filter(a -> !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.EVENING).count();
-						if (otherPrefersEvening || otherEveCount <= 2) {
+						int otherMaxAccept = otherPrefersEvening ? 3 : 2;
+						if (otherEveCount <= otherMaxAccept) {
 							RosterAssignment otherAssignOnDate = otherList.stream().filter(a -> a.getRosterDate().equals(d) && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && (a.getShift().getShiftType() == ShiftType.GENERAL || a.getShift().getShiftType() == ShiftType.MORNING)).findFirst().orElse(null);
 							if (otherAssignOnDate != null) {
 								if (otherAssignOnDate.isManualAssignment() || otherAssignOnDate.isOverridden()) continue;
@@ -2967,7 +3003,7 @@ final class RosterConstraintRepairer {
 								if (!ctx.isEligible().test(male, otherShiftType, malePref, d)) continue;
 								boolean maleWouldFragment = maleList.stream().anyMatch(a -> !a.equals(eveningToMove) && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == otherShiftType);
 								boolean otherWouldFragment = otherList.stream().anyMatch(a -> !a.equals(otherAssignOnDate) && !a.isWeeklyOff() && !a.isOnLeave() && a.getShift() != null && a.getShift().getShiftType() == ShiftType.EVENING);
-								if ((maleWouldFragment || otherWouldFragment) && !otherPrefersEvening && otherEveCount > 1) continue;
+								if ((maleWouldFragment || otherWouldFragment) && !otherPrefersEvening && otherEveCount > 1 && malePrefersEvening) continue;
 
 								if (canSwapShiftsSafely(eveningToMove, otherShiftType, otherAssignOnDate, ShiftType.EVENING, maleList, otherList, shifts)) {
 									eveningToMove.setShift(shifts.get(otherShiftType));

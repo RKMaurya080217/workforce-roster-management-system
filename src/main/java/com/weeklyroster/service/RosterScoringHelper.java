@@ -362,6 +362,8 @@ public final class RosterScoringHelper {
                         boolean explicitlyRequestedMany = ep != null && ep.isShiftPreferred(ShiftType.EVENING);
                         if (!explicitlyRequestedMany) {
                             eveningFairnessScore -= (myEvenings - 3) * 15000;
+                        } else if (myEvenings > 4) {
+                            eveningFairnessScore -= (myEvenings - 4) * 20000;
                         }
                     }
                 }
@@ -598,9 +600,15 @@ public final class RosterScoringHelper {
 
         int score = shiftCount * 20;
 
-        if (shiftType == ShiftType.EVENING && employee != null && employee.getGender() == Gender.MALE && eveningCount >= 3
-                && (pref == null || !pref.isShiftPreferred(ShiftType.EVENING))) {
-            score += 30000;
+        if (shiftType == ShiftType.EVENING && employee != null && employee.getGender() == Gender.MALE) {
+            boolean prefersEve = pref != null && pref.isShiftPreferred(ShiftType.EVENING);
+            if (!prefersEve && eveningCount >= 3) {
+                score += 30000;
+            } else if (prefersEve && eveningCount >= 4) {
+                score += 30000;
+            } else if (prefersEve && eveningCount == 3) {
+                score += 5000;
+            }
         }
 
         // Development Team schedule rule (Mon-Fri General 09:30-18:00, Sat-Sun Off)
