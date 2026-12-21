@@ -436,7 +436,18 @@ class Strict24x7SolverAndFullPinGridTest {
         when(preferenceRepository.findByEmployeeIdOrderByCreatedAtDesc(7L))
                 .thenReturn(List.of(makeApprovedPref(7L, e7, "EVENING,MORNING,NIGHT")));
 
-        RosterCycleResponse generated = rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL, 6);
+        // Exact pinned OFF cells from the live screenshot:
+        // EMP001 Wed, EMP002 Sun, EMP003 Sun, EMP004 Sat, EMP005 Fri, EMP006 Sun, EMP007 Thu
+        Map<Long, Map<String, String>> pinnedOffs = new LinkedHashMap<>();
+        pinnedOffs.put(1L, Map.of(monday.plusDays(2).toString(), "OFF"));
+        pinnedOffs.put(2L, Map.of(monday.plusDays(6).toString(), "OFF"));
+        pinnedOffs.put(3L, Map.of(monday.plusDays(6).toString(), "OFF"));
+        pinnedOffs.put(4L, Map.of(monday.plusDays(5).toString(), "OFF"));
+        pinnedOffs.put(5L, Map.of(monday.plusDays(4).toString(), "OFF"));
+        pinnedOffs.put(6L, Map.of(monday.plusDays(6).toString(), "OFF"));
+        pinnedOffs.put(7L, Map.of(monday.plusDays(3).toString(), "OFF"));
+
+        RosterCycleResponse generated = rosterService.generateWeeklyRoster(monday, GenerationMode.MANUAL, 6, pinnedOffs);
 
         // Print summary for visibility
         StringBuilder sb = new StringBuilder("Generated 2027-01-04..10:\n");
@@ -451,6 +462,17 @@ class Strict24x7SolverAndFullPinGridTest {
             sb.append("\n");
         }
         String schedule = sb.toString();
+
+        // 0. Every pinned OFF stays OFF
+        for (Map.Entry<Long, Map<String, String>> entry : pinnedOffs.entrySet()) {
+            Long empId = entry.getKey();
+            for (String iso : entry.getValue().keySet()) {
+                LocalDate d = LocalDate.parse(iso);
+                RosterAssignmentResponse slot = findSlot(generated, empId, d);
+                assertTrue(slot.weeklyOff(),
+                        "Pinned OFF for EMP" + empId + " on " + d + " must stay OFF\n" + schedule);
+            }
+        }
 
         // 1. EMP001 (EVENING -> NIGHT): 0 MORNING and 0 GENERAL
         long emp1MorningOrGeneral = generated.assignments().stream()
@@ -467,6 +489,14 @@ class Strict24x7SolverAndFullPinGridTest {
                 .count();
         assertEquals(0, emp3MorningOrEvening,
                 "EMP003 (GENERAL,NIGHT) must receive 0 MORNING/EVENING\n" + schedule);
+
+        // 2b. EMP005 (MORNING -> EVENING -> NIGHT): 0 GENERAL
+        long emp5General = generated.assignments().stream()
+                .filter(a -> a.employeeId().equals(5L) && !a.weeklyOff() && !a.onLeave()
+                        && a.shiftType() == ShiftType.GENERAL)
+                .count();
+        assertEquals(0, emp5General,
+                "EMP005 (MORNING,EVENING,NIGHT) must receive 0 GENERAL\n" + schedule);
 
         // 3. Hard weekly EVENING cap: every employee <= 4 EVENING shifts
         for (Employee emp : employees) {
@@ -489,5 +519,6 @@ class Strict24x7SolverAndFullPinGridTest {
             Employee emp = employees.stream().filter(e -> e.getId().equals(empId)).findFirst().orElseThrow();
             assertEquals(Gender.MALE, emp.getGender(), "NIGHT worker on " + day + " must be MALE");
         }
+        System.out.println(schedule);
     }
 }

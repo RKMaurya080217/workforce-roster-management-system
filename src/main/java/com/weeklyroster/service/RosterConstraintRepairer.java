@@ -1971,6 +1971,18 @@ final class RosterConstraintRepairer {
 							&& !prevCheck.isManualAssignment() && !prevCheck.isOverridden()
 							&& !ctx.isPinnedSlot().test(emp.getId(), prevCheck.getRosterDate())
 							&& prevCheck.getShift() != null && prevCheck.getShift().getShiftType() == ShiftType.NIGHT) {
+						final LocalDate prevDate = prevCheck.getRosterDate();
+						boolean hasPinnedOffForEmp = list.stream()
+								.anyMatch(x -> x.isWeeklyOff() && ctx.isPinnedSlot().test(emp.getId(), x.getRosterDate()));
+						long nightsOnPrevDate = assignments.stream()
+								.filter(x -> x.getRosterDate().equals(prevDate)
+										&& !x.isWeeklyOff() && !x.isOnLeave()
+										&& x.getShift() != null && x.getShift().getShiftType() == ShiftType.NIGHT)
+								.count();
+						if (hasPinnedOffForEmp && nightsOnPrevDate <= 1) {
+							// Never wipe a day's sole NIGHT shift to GENERAL when admin pinned an OFF elsewhere for this employee
+							continue;
+						}
 						// When converting an excess post-night off, also convert the preceding night to GENERAL so night->off invariant holds
 						prevCheck.setShift(shifts.get(ShiftType.GENERAL));
 					}

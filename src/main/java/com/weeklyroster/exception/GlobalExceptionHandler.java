@@ -101,10 +101,36 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, "Resource not found: " + ex.getResourcePath(), request, null);
     }
 
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void asyncRequestNotUsable(org.springframework.web.context.request.async.AsyncRequestNotUsableException ex, HttpServletRequest request) {
+        log.debug("Client disconnected during response on {}: {}", request != null ? request.getRequestURI() : "unknown", ex.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> generic(Exception ex, HttpServletRequest request) {
+        if (isClientAbort(ex)) {
+            log.debug("Client aborted connection on {}: {}", request != null ? request.getRequestURI() : "unknown", ex.getMessage());
+            return null;
+        }
         log.error("Unhandled exception on {}", request.getRequestURI(), ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected internal error occurred. Please contact support if the issue persists.", request, null);
+    }
+
+    private boolean isClientAbort(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            String className = cur.getClass().getName();
+            if (className.contains("ClientAbortException") || className.contains("AsyncRequestNotUsableException")) {
+                return true;
+            }
+            String msg = cur.getMessage();
+            if (msg != null && (msg.contains("Broken pipe") || msg.contains("Connection reset by peer")
+                    || msg.contains("An established connection was aborted"))) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private ResponseEntity<ApiErrorResponse> error(HttpStatus status, String message, HttpServletRequest request,
